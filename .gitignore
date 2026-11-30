@@ -1,0 +1,39 @@
+# Python
+__pycache__/
+*.py[cod]
+*.pyd
+
+# Virtual environment
+.venv/
+venv/
+
+# Environment variables and secrets
+.env
+.env.*
+!.env.example
+
+# Testing and coverage
+.pytest_cache/
+.coverage
+htmlcov/
+
+# IDE
+.vscode/
+.idea/
+
+# Logs
+*.log
+
+# Uploaded and processed documents
+storage/uploads/*
+storage/processed/*
+storage/policies/*
+
+# Keep storage directories
+!storage/uploads/.gitkeep
+!storage/processed/.gitkeep
+!storage/policies/.gitkeep
+
+# OS files
+.DS_Store
+Thumbs.db
