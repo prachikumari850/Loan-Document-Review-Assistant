@@ -5,3 +5,6 @@ sqlalchemy
 psycopg[binary]
 alembic
 python-multipart
+pytesseract
+Pillow
+httpx

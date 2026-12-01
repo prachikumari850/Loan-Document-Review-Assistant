@@ -19,6 +19,7 @@ from backend.app.models.application import Application
 from backend.app.models.document import Document
 from backend.app.schemas.document import DocumentResponse
 from backend.app.modules.documents.storage import save_uploaded_file
+from backend.app.modules.documents.processing_service import process_document
 
 
 router = APIRouter(
@@ -117,30 +118,7 @@ def get_all_documents(
 
 
 # --------------------------------------------------
-# 3. GET DOCUMENT BY ID
-# --------------------------------------------------
-
-@router.get(
-    "/{document_id}",
-    response_model=DocumentResponse,
-)
-def get_document(
-    document_id: UUID,
-    db: Session = Depends(get_db),
-):
-    document = db.get(Document, document_id)
-
-    if not document:
-        raise HTTPException(
-            status_code=status.HTTP_404_NOT_FOUND,
-            detail="Document not found.",
-        )
-
-    return document
-
-
-# --------------------------------------------------
-# 4. GET DOCUMENTS BY APPLICATION ID
+# 3. GET DOCUMENTS BY APPLICATION ID
 # --------------------------------------------------
 
 @router.get(
@@ -169,7 +147,80 @@ def get_application_documents(
 
 
 # --------------------------------------------------
-# 5. DELETE DOCUMENT
+# 4. PROCESS DOCUMENT
+# --------------------------------------------------
+
+@router.post(
+    "/{document_id}/process",
+)
+def process_uploaded_document(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+):
+    # Check whether the document exists
+    document = db.get(Document, document_id)
+
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    try:
+        # Call the document processing service
+        result = process_document(
+            db=db,
+            document_id=document_id,
+        )
+
+        return result
+
+    except FileNotFoundError:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Stored document file not found.",
+        )
+
+    except ValueError as error:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=str(error),
+        )
+
+    except SQLAlchemyError:
+        db.rollback()
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database error while processing the document.",
+        )
+
+
+# --------------------------------------------------
+# 5. GET DOCUMENT BY ID
+# --------------------------------------------------
+
+@router.get(
+    "/{document_id}",
+    response_model=DocumentResponse,
+)
+def get_document(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+):
+    document = db.get(Document, document_id)
+
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    return document
+
+
+# --------------------------------------------------
+# 6. DELETE DOCUMENT
 # --------------------------------------------------
 
 @router.delete("/{document_id}")

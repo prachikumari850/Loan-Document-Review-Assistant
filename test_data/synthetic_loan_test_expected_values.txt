@@ -1,0 +1,38 @@
+SYNTHETIC LOAN DOCUMENT TEST PACK — EXPECTED VALUES
+All data is fictional and non-valid. Do not use for real applications.
+
+Applicant:
+- Full name: Aarav Mehta
+- Date of birth: 14 August 1996
+- Address: 42 Sample Residency, Sector 18, Noida, Uttar Pradesh 201301
+- Applicant reference: APP-TEST-2026-0042
+
+Payslip (March 2026):
+- Employer: Northstar Analytics Private Limited
+- Employee ID: EMP-TEST-1042
+- Designation: Data Analyst
+- Gross salary: INR 70,000.00
+- Total deductions: INR 11,500.00
+- Net salary: INR 58,500.00
+- Pay date: 31 March 2026
+
+Bank statement (Jan-Mar 2026):
+- Account ending: 4321
+- Salary credits: INR 58,500.00 on 30 Jan, 27 Feb, and 31 Mar 2026
+- Three salary credits match the payslip net salary.
+- Closing balance shown: INR 138,450.00
+
+Identity profile:
+- PAN reference: TEST-PAN-0001 (NON-VALID)
+- Aadhaar reference: XXXX-XXXX-TEST (NON-VALID)
+- This is not an official government identity document.
+
+Suggested positive checks:
+1. Applicant name matches across all three documents.
+2. Payslip net salary equals each salary credit.
+3. Payslip gross minus deductions equals net salary.
+4. Salary credits occur monthly in the statement period.
+
+Suggested limitations:
+- Identity numbers are placeholders, not valid identifiers.
+- Do not treat this test pack as evidence for a real loan decision.
