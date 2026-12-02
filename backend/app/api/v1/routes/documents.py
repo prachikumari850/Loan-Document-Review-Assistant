@@ -58,6 +58,7 @@ async def upload_document(
         "bank_statement",
         "pan",
         "aadhaar",
+        "identity_profile",
         "other",
     }
 

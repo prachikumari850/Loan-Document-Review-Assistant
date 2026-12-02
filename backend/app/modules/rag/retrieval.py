@@ -16,8 +16,7 @@ def retrieve_relevant_chunks(
     top_k: int = 5,
 ) -> list[dict]:
     """
-    Retrieve relevant chunks from one document or
-    all documents belonging to one application.
+    Retrieve relevant chunks with document-level source information.
     """
 
     if not question or not question.strip():
@@ -44,15 +43,21 @@ def retrieve_relevant_chunks(
         question_embedding
     )
 
+    # Step 3: Join document metadata with retrieved chunks.
     statement = (
-        select(DocumentChunk, distance.label("distance"))
+        select(
+            DocumentChunk,
+            Document.document_type,
+            Document.original_filename,
+            distance.label("distance"),
+        )
         .join(
             Document,
             Document.id == DocumentChunk.document_id,
         )
     )
 
-    # Step 3: Apply the requested search scope.
+    # Step 4: Apply the requested search scope.
     if document_id is not None:
         statement = statement.where(
             DocumentChunk.document_id == document_id
@@ -63,7 +68,7 @@ def retrieve_relevant_chunks(
             Document.application_id == application_id
         )
 
-    # Step 4: Retrieve the most relevant chunks.
+    # Step 5: Retrieve the most relevant chunks.
     statement = (
         statement
         .order_by(distance)
@@ -72,19 +77,19 @@ def retrieve_relevant_chunks(
 
     results = db.execute(statement).all()
 
-    # Step 5: Return chunks with source information.
+    # Step 6: Return evidence and document metadata.
     retrieved_chunks = []
 
-    for chunk, cosine_distance in results:
-        retrieved_chunks.append(
-            {
-                "chunk_id": chunk.id,
-                "document_id": chunk.document_id,
-                "chunk_index": chunk.chunk_index,
-                "content": chunk.content,
-                "page_number": chunk.page_number,
-                "similarity_score": 1 - float(cosine_distance),
-            }
-        )
+    for chunk, document_type, original_filename, cosine_distance in results:
+        retrieved_chunks.append({
+            "chunk_id": chunk.id,
+            "document_id": chunk.document_id,
+            "document_type": document_type,
+            "original_filename": original_filename,
+            "chunk_index": chunk.chunk_index,
+            "content": chunk.content,
+            "page_number": chunk.page_number,
+            "similarity_score": 1 - float(cosine_distance),
+        })
 
     return retrieved_chunks

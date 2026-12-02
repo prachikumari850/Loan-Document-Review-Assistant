@@ -204,7 +204,6 @@ def build_salary_matching_answer(
 
     return "\n".join(lines)
 
-
 def build_financial_answer(
     question: str,
     verification: dict,
@@ -226,28 +225,26 @@ def build_financial_answer(
 
     normalized_question = question.casefold()
 
-    # Bank statement balance or statement period questions.
-    bank_keywords = (
-        "bank statement",
-        "closing balance",
-        "opening balance",
-        "statement period",
-    )
-
-    if any(
-        keyword in normalized_question
-        for keyword in bank_keywords
-    ):
-        return build_bank_statement_answer(bank_statement)
-
-    # Salary matching and reconciliation questions.
+    # 1. Salary matching and reconciliation questions.
+    # Check these BEFORE general bank statement questions.
     matching_keywords = (
         "matching",
+        "match",
+        "matches",
+        "matched",
         "reconciliation",
+        "reconcile",
         "salary credit",
+        "salary credits",
         "bank credit",
+        "bank credits",
         "credited",
         "received in bank",
+        "received salary",
+        "month by month",
+        "monthly credit",
+        "monthly credits",
+        "net salary match",
     )
 
     if any(
@@ -259,7 +256,23 @@ def build_financial_answer(
             bank_matching,
         )
 
-    # Salary breakdown questions.
+    # 2. Bank statement balance and statement period questions.
+    bank_keywords = (
+        "bank statement",
+        "closing balance",
+        "opening balance",
+        "statement period",
+    )
+
+    if any(
+        keyword in normalized_question
+        for keyword in bank_keywords
+    ):
+        return build_bank_statement_answer(
+            bank_statement
+        )
+
+    # 3. Salary breakdown questions.
     salary_keywords = (
         "salary",
         "gross income",
@@ -280,7 +293,6 @@ def build_financial_answer(
         )
 
     return None
-
 
 def generate_rag_answer(
     db: Session,
@@ -318,15 +330,24 @@ def generate_rag_answer(
         }
 
     # Step 2: Prepare source references.
+    
     sources = [
         {
-            "document_id": chunk["document_id"],
-            "chunk_id": chunk["chunk_id"],
+            "document_id": str(chunk["document_id"]),
+            "document_type": chunk["document_type"],
+            "file_name": chunk["original_filename"],
+            "chunk_id": str(chunk["chunk_id"]),
+            "chunk_index": chunk["chunk_index"],
             "page_number": chunk["page_number"],
-            "similarity_score": chunk["similarity_score"],
+            "evidence_text": chunk["content"],
+            "similarity_score": round(
+                chunk["similarity_score"],
+                4,
+            ),
         }
         for chunk in retrieved_chunks
     ]
+
 
     # Step 3: Use saved structured extraction when appropriate.
     if application_id is not None:
@@ -444,3 +465,4 @@ Provide a concise answer based only on the evidence.
         "answer": answer,
         "sources": sources,
     }
+
