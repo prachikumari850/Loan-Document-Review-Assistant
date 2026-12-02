@@ -118,6 +118,7 @@ def verify_salary_documents(
         if identity_document.document_type not in {
             "pan",
             "aadhaar",
+            "identity_profile",
             "other",
         }:
             raise HTTPException(
@@ -177,14 +178,30 @@ def verify_salary_documents(
 
         result["application_id"] = str(application_id)
 
+        result["document_ids"] = {
+            "payslip_document_id": str(payslip.id),
+            "bank_statement_document_id": str(bank_statement.id),
+            "identity_document_id": (
+                str(identity_document.id)
+                if identity_document
+                else None
+            ),
+        }
+
         saved_result_data = make_json_compatible(result)
 
         verification_record = VerificationResult(
             application_id=application_id,
+            payslip_document_id=payslip.id,
+            bank_statement_document_id=bank_statement.id,
+            identity_document_id=(
+                identity_document.id
+                if identity_document
+                else None
+            ),
             overall_status=result["overall_status"],
             result_data=saved_result_data,
         )
-
         db.add(verification_record)
 
         # Flush to generate the verification record ID

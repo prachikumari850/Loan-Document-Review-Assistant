@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.verification_result import VerificationResult
 from backend.app.modules.rag.retrieval import retrieve_relevant_chunks
-
+from uuid import UUID
 
 OLLAMA_BASE_URL = "http://localhost:11434"
 GENERATION_MODEL = "llama3.2:3b"
@@ -22,6 +22,57 @@ def get_latest_verification(
         .filter(
             VerificationResult.application_id == application_id
         )
+        .order_by(VerificationResult.created_at.desc())
+        .first()
+    )
+
+
+def get_verification_for_sources(
+    db: Session,
+    application_id,
+    question: str,
+    source_document_ids: set,
+) -> VerificationResult | None:
+    """
+    Retrieve the latest verification whose required source
+    documents are present in the RAG retrieved sources.
+    """
+
+    question_type = get_financial_question_type(question)
+
+    if not question_type or not source_document_ids:
+        return None
+
+    document_ids = [
+        UUID(str(document_id))
+        for document_id in source_document_ids
+    ]
+
+    query = db.query(VerificationResult).filter(
+        VerificationResult.application_id == application_id
+    )
+
+    if question_type == "salary_matching":
+        query = query.filter(
+            VerificationResult.payslip_document_id.in_(document_ids),
+            VerificationResult.bank_statement_document_id.in_(document_ids),
+        )
+
+    elif question_type == "bank_statement":
+        query = query.filter(
+            VerificationResult.bank_statement_document_id.in_(document_ids)
+        )
+
+    elif question_type == "salary":
+        query = query.filter(
+            VerificationResult.payslip_document_id.in_(document_ids)
+        )
+
+    else:
+        return None
+
+    return (
+        query
         .order_by(VerificationResult.created_at.desc())
         .first()
     )
@@ -47,6 +98,69 @@ def format_value(value) -> str:
         return "Not available in the saved extraction."
 
     return str(value)
+
+
+def get_financial_question_type(question: str) -> str | None:
+    """Identify which structured financial data a question needs."""
+
+    normalized_question = question.casefold()
+
+    matching_keywords = (
+        "matching",
+        "match",
+        "matches",
+        "matched",
+        "reconciliation",
+        "reconcile",
+        "salary credit",
+        "salary credits",
+        "bank credit",
+        "bank credits",
+        "credited",
+        "received in bank",
+        "received salary",
+        "month by month",
+        "monthly credit",
+        "monthly credits",
+        "net salary match",
+    )
+
+    if any(
+        keyword in normalized_question
+        for keyword in matching_keywords
+    ):
+        return "salary_matching"
+
+    bank_keywords = (
+        "bank statement",
+        "closing balance",
+        "opening balance",
+        "statement period",
+    )
+
+    if any(
+        keyword in normalized_question
+        for keyword in bank_keywords
+    ):
+        return "bank_statement"
+
+    salary_keywords = (
+        "salary",
+        "gross income",
+        "net income",
+        "deduction",
+        "deductions",
+        "gross pay",
+        "net pay",
+    )
+
+    if any(
+        keyword in normalized_question
+        for keyword in salary_keywords
+    ):
+        return "salary"
+
+    return None
 
 
 def build_salary_answer(
@@ -243,13 +357,12 @@ def build_salary_matching_answer(
 
     return "\n".join(lines)
 
+
 def build_financial_answer(
     question: str,
     verification: dict,
 ) -> str | None:
-    """
-    Select the appropriate structured answer based on the question.
-    """
+    """Select the appropriate structured answer based on the question."""
 
     extracted_data = verification.get("extracted_data", {})
     verification_data = verification.get("verification", {})
@@ -262,76 +375,27 @@ def build_financial_answer(
         {},
     )
 
-    normalized_question = question.casefold()
+    question_type = get_financial_question_type(question)
 
-    # 1. Salary matching and reconciliation questions.
-    # Check these BEFORE general bank statement questions.
-    matching_keywords = (
-        "matching",
-        "match",
-        "matches",
-        "matched",
-        "reconciliation",
-        "reconcile",
-        "salary credit",
-        "salary credits",
-        "bank credit",
-        "bank credits",
-        "credited",
-        "received in bank",
-        "received salary",
-        "month by month",
-        "monthly credit",
-        "monthly credits",
-        "net salary match",
-    )
-
-    if any(
-        keyword in normalized_question
-        for keyword in matching_keywords
-    ):
+    if question_type == "salary_matching":
         return build_salary_matching_answer(
             payslip,
             bank_matching,
         )
 
-    # 2. Bank statement balance and statement period questions.
-    bank_keywords = (
-        "bank statement",
-        "closing balance",
-        "opening balance",
-        "statement period",
-    )
-
-    if any(
-        keyword in normalized_question
-        for keyword in bank_keywords
-    ):
+    if question_type == "bank_statement":
         return build_bank_statement_answer(
             bank_statement
         )
 
-    # 3. Salary breakdown questions.
-    salary_keywords = (
-        "salary",
-        "gross income",
-        "net income",
-        "deduction",
-        "deductions",
-        "gross pay",
-        "net pay",
-    )
-
-    if any(
-        keyword in normalized_question
-        for keyword in salary_keywords
-    ):
+    if question_type == "salary":
         return build_salary_answer(
             payslip,
             bank_matching,
         )
 
     return None
+
 
 def generate_rag_answer(
     db: Session,
@@ -386,19 +450,48 @@ def generate_rag_answer(
         }
         for chunk in retrieved_chunks
     ]
+    
+    # Step 3: Use structured verification only when its
+    # required source documents are present in RAG results.
 
-
-    # Step 3: Use saved structured extraction when appropriate.
     if application_id is not None:
-        verification_record = get_latest_verification(
+        source_document_ids = {
+            chunk["document_id"]
+            for chunk in retrieved_chunks
+        }
+
+        verification_record = get_verification_for_sources(
             db=db,
             application_id=application_id,
+            question=question,
+            source_document_ids=source_document_ids,
         )
 
         if verification_record:
+            verification_data = dict(
+                verification_record.result_data
+            )
+
+            # A salary breakdown requires only the payslip.
+            # Do not show bank matching status unless the
+            # linked bank statement was also retrieved.
+            if (
+                get_financial_question_type(question) == "salary"
+                and verification_record.bank_statement_document_id
+                not in source_document_ids
+            ):
+                verification_data["verification"] = dict(
+                    verification_data.get("verification", {})
+                )
+
+                verification_data["verification"].pop(
+                    "bank_salary_matching",
+                    None,
+                )
+
             financial_answer = build_financial_answer(
                 question=question,
-                verification=verification_record.result_data,
+                verification=verification_data,
             )
 
             if financial_answer:

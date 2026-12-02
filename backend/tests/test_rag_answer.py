@@ -1,11 +1,13 @@
 from uuid import uuid4
 from unittest.mock import Mock, patch
+from types import SimpleNamespace
 
 import pytest
 
 from backend.app.modules.rag.answer import (
     build_salary_matching_answer,
     generate_rag_answer,
+    get_verification_for_sources,
 )
 
 
@@ -223,3 +225,212 @@ def test_salary_matching_answer_handles_missing_net_salary():
 
     assert "Expected monthly net salary: INR Not available" in answer
     assert "Overall status: REVIEW_REQUIRED" in answer
+
+
+def test_salary_answer_does_not_show_bank_status_without_bank_source():
+    payslip_id = uuid4()
+    bank_id = uuid4()
+
+    verification = SimpleNamespace(
+        id=uuid4(),
+        overall_status="passed",
+        payslip_document_id=payslip_id,
+        bank_statement_document_id=bank_id,
+        result_data={
+            "extracted_data": {
+                "payslip": {
+                    "gross_salary": "70000.00",
+                    "total_deductions": "11500.00",
+                    "net_salary": "58500.00",
+                }
+            },
+            "verification": {
+                "bank_salary_matching": {
+                    "status": "passed"
+                }
+            },
+        },
+    )
+
+    fake_chunk = {
+        "document_id": payslip_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Gross salary 70000.00 Net salary 58500.00",
+        "similarity_score": 0.85,
+    }
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.get_verification_for_sources",
+            return_value=verification,
+        ),
+    ):
+        result = generate_rag_answer(
+            db=Mock(),
+            question="What is the applicant's monthly salary?",
+            application_id=uuid4(),
+        )
+
+    assert "Gross salary: INR 70000.00" in result["answer"]
+    assert "Net salary: INR 58500.00" in result["answer"]
+    assert "Bank salary matching status" not in result["answer"]
+    assert result["verification_id"] == str(verification.id)
+
+
+def test_salary_reconciliation_does_not_use_verification_without_bank_source():
+    payslip_id = uuid4()
+
+    fake_chunk = {
+        "document_id": payslip_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Net salary is INR 58500.00",
+        "similarity_score": 0.85,
+    }
+
+    fake_response = Mock()
+    fake_response.json.return_value = {
+        "response": "The retrieved payslip shows a net salary of INR 58,500."
+    }
+    fake_response.raise_for_status.return_value = None
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.get_verification_for_sources",
+            return_value=None,
+        ) as verification_lookup,
+        patch(
+            "backend.app.modules.rag.answer.httpx.post",
+            return_value=fake_response,
+        ),
+    ):
+        result = generate_rag_answer(
+            db=Mock(),
+            question="Does the monthly salary match the bank credits?",
+            application_id=uuid4(),
+        )
+
+    assert result["answer"] == (
+        "The retrieved payslip shows a net salary of INR 58,500."
+    )
+    assert "verification_id" not in result
+
+    lookup_args = verification_lookup.call_args.kwargs
+
+    assert lookup_args["source_document_ids"] == {payslip_id}
+    assert lookup_args["question"] == (
+        "Does the monthly salary match the bank credits?"
+    )
+
+
+def test_bank_answer_works_without_payslip_source():
+    bank_id = uuid4()
+
+    verification = SimpleNamespace(
+        id=uuid4(),
+        overall_status="passed",
+        payslip_document_id=uuid4(),
+        bank_statement_document_id=bank_id,
+        result_data={
+            "extracted_data": {
+                "bank_statement": {
+                    "statement_start_date": "2026-01-01",
+                    "statement_end_date": "2026-03-31",
+                    "opening_balance": "15000.00",
+                    "closing_balance": "138450.00",
+                }
+            },
+            "verification": {},
+        },
+    )
+
+    fake_chunk = {
+        "document_id": bank_id,
+        "document_type": "bank_statement",
+        "original_filename": "bank_statement.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Closing balance INR 138450.00",
+        "similarity_score": 0.85,
+    }
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.get_verification_for_sources",
+            return_value=verification,
+        ),
+    ):
+        result = generate_rag_answer(
+            db=Mock(),
+            question="What is the bank statement closing balance?",
+            application_id=uuid4(),
+        )
+
+    assert "Closing balance: INR 138450.00" in result["answer"]
+    assert result["verification_id"] == str(verification.id)
+
+
+def test_salary_reconciliation_lookup_requires_both_document_ids():
+    payslip_id = uuid4()
+    bank_id = uuid4()
+    application_id = uuid4()
+
+    fake_query = Mock()
+    fake_query.filter.return_value = fake_query
+    fake_query.order_by.return_value = fake_query
+    fake_query.first.return_value = None
+
+    db = Mock()
+    db.query.return_value = fake_query
+
+    result = get_verification_for_sources(
+        db=db,
+        application_id=application_id,
+        question="Does the monthly salary match the bank credits?",
+        source_document_ids={payslip_id},
+    )
+
+    assert result is None
+
+    assert fake_query.filter.call_count == 2
+
+    filter_expressions = [
+        str(expression)
+        for call in fake_query.filter.call_args_list
+        for expression in call.args
+    ]
+
+    assert any(
+        "application_id" in expression
+        for expression in filter_expressions
+    )
+
+    assert any(
+        "payslip_document_id" in expression
+        for expression in filter_expressions
+    )
+
+    assert any(
+        "bank_statement_document_id" in expression
+        for expression in filter_expressions
+    )
