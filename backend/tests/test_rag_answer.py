@@ -3,7 +3,10 @@ from unittest.mock import Mock, patch
 
 import pytest
 
-from backend.app.modules.rag.answer import generate_rag_answer
+from backend.app.modules.rag.answer import (
+    build_salary_matching_answer,
+    generate_rag_answer,
+)
 
 
 def test_generate_rag_answer_returns_answer_and_sources():
@@ -87,3 +90,136 @@ def test_empty_question_raises_error():
             question=" ",
             document_id=uuid4(),
         )
+
+
+def test_salary_matching_answer_shows_monthly_matches():
+    payslip = {
+        "net_salary": 58500.00,
+    }
+
+    bank_matching = {
+        "status": "passed",
+        "matched_transactions": [
+            {
+                "date": "2026-01-30",
+                "amount": 58500.00,
+                "description": "Salary credit - NORTHSTAR ANALYTICS",
+            },
+            {
+                "date": "2026-02-27",
+                "amount": 58500.00,
+                "description": "Salary credit - NORTHSTAR ANALYTICS",
+            },
+            {
+                "date": "2026-03-31",
+                "amount": 58500.00,
+                "description": "Salary credit - NORTHSTAR ANALYTICS",
+            },
+        ],
+        "missing_months": [],
+        "mismatched_transactions": [],
+    }
+
+    answer = build_salary_matching_answer(
+        payslip,
+        bank_matching,
+    )
+
+    assert "Expected monthly net salary: INR 58500.0" in answer
+    assert "Overall status: PASSED" in answer
+
+    assert "January 2026" in answer
+    assert "February 2026" in answer
+    assert "March 2026" in answer
+
+    assert answer.count("- Status: MATCH") == 3
+
+
+def test_salary_matching_answer_reports_missing_month():
+    payslip = {
+        "net_salary": 58500.00,
+    }
+
+    bank_matching = {
+        "status": "review_required",
+        "matched_transactions": [
+            {
+                "date": "2026-01-30",
+                "amount": 58500.00,
+                "description": "Salary credit - NORTHSTAR ANALYTICS",
+            },
+            {
+                "date": "2026-03-31",
+                "amount": 58500.00,
+                "description": "Salary credit - NORTHSTAR ANALYTICS",
+            },
+        ],
+        "missing_months": ["February 2026"],
+        "mismatched_transactions": [],
+    }
+
+    answer = build_salary_matching_answer(
+        payslip,
+        bank_matching,
+    )
+
+    assert "Overall status: REVIEW_REQUIRED" in answer
+    assert "February 2026: MISSING" in answer
+    assert answer.count("- Status: MATCH") == 2
+
+
+def test_salary_matching_answer_reports_incorrect_amount():
+    payslip = {
+        "net_salary": 58500.00,
+    }
+
+    bank_matching = {
+        "status": "failed",
+        "matched_transactions": [
+            {
+                "date": "2026-01-30",
+                "amount": 58500.00,
+                "description": "Salary credit - NORTHSTAR ANALYTICS",
+            },
+        ],
+        "missing_months": [],
+        "mismatched_transactions": [
+            {
+                "date": "2026-02-27",
+                "expected_amount": 58500.00,
+                "actual_amount": 55000.00,
+            },
+        ],
+    }
+
+    answer = build_salary_matching_answer(
+        payslip,
+        bank_matching,
+    )
+
+    assert "Overall status: FAILED" in answer
+    assert "Date: 2026-02-27" in answer
+    assert "Expected: INR 58500.0" in answer
+    assert "Received: INR 55000.0" in answer
+    assert "- Status: MISMATCH" in answer
+
+
+def test_salary_matching_answer_handles_missing_net_salary():
+    payslip = {
+        "net_salary": None,
+    }
+
+    bank_matching = {
+        "status": "review_required",
+        "matched_transactions": [],
+        "missing_months": [],
+        "mismatched_transactions": [],
+    }
+
+    answer = build_salary_matching_answer(
+        payslip,
+        bank_matching,
+    )
+
+    assert "Expected monthly net salary: INR Not available" in answer
+    assert "Overall status: REVIEW_REQUIRED" in answer

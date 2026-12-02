@@ -135,18 +135,20 @@ def build_bank_statement_answer(
 
     return "\n".join(lines)
 
-
 def build_salary_matching_answer(
     payslip: dict,
     bank_matching: dict,
 ) -> str | None:
-    """Build a salary reconciliation answer."""
+    """Build a month-wise salary reconciliation answer."""
 
     if not bank_matching:
         return None
 
     net_salary = payslip.get("net_salary")
-    status = bank_matching.get("status", "review_required")
+    status = bank_matching.get(
+        "status",
+        "review_required",
+    )
 
     matched_transactions = bank_matching.get(
         "matched_transactions",
@@ -164,30 +166,66 @@ def build_salary_matching_answer(
     )
 
     lines = [
-        "Salary reconciliation details:",
+        "Salary reconciliation:",
         f"- Expected monthly net salary: INR {format_value(net_salary)}",
-        f"- Bank salary matching status: {status.upper()}",
+        f"- Overall status: {status.upper()}",
     ]
 
     if matched_transactions:
         lines.extend([
             "",
-            "Matching salary credits:",
+            "Monthly breakdown:",
         ])
 
         for transaction in matched_transactions:
-            lines.append(
-                f"- {transaction.get('date')}: "
-                f"INR {transaction.get('amount')} "
-                f"({transaction.get('description', 'No description')})"
+            transaction_date = transaction.get("date")
+            actual_amount = transaction.get("amount")
+            description = transaction.get(
+                "description",
+                "No description",
             )
+
+            month_label = str(transaction_date)
+
+            try:
+                from datetime import date, datetime
+
+                if isinstance(transaction_date, str):
+                    parsed_date = date.fromisoformat(
+                        transaction_date
+                    )
+                elif isinstance(transaction_date, datetime):
+                    parsed_date = transaction_date.date()
+                elif isinstance(transaction_date, date):
+                    parsed_date = transaction_date
+                else:
+                    parsed_date = None
+
+                if parsed_date:
+                    month_label = parsed_date.strftime("%B %Y")
+
+            except ValueError:
+                pass
+
+            lines.extend([
+                "",
+                f"{month_label}",
+                f"- Expected: INR {format_value(net_salary)}",
+                f"- Received: INR {format_value(actual_amount)}",
+                "- Status: MATCH",
+                f"- Transaction: {description}",
+            ])
 
     if missing_months:
         lines.extend([
             "",
             "Months without a matching salary credit:",
-            ", ".join(missing_months),
         ])
+
+        for month in missing_months:
+            lines.append(
+                f"- {month}: MISSING"
+            )
 
     if mismatched_transactions:
         lines.extend([
@@ -196,11 +234,12 @@ def build_salary_matching_answer(
         ])
 
         for transaction in mismatched_transactions:
-            lines.append(
-                f"- {transaction.get('date')}: "
-                f"expected INR {transaction.get('expected_amount')}, "
-                f"found INR {transaction.get('actual_amount')}."
-            )
+            lines.extend([
+                f"- Date: {transaction.get('date')}",
+                f"- Expected: INR {format_value(transaction.get('expected_amount'))}",
+                f"- Received: INR {format_value(transaction.get('actual_amount'))}",
+                "- Status: MISMATCH",
+            ])
 
     return "\n".join(lines)
 
