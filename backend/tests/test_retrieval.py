@@ -56,3 +56,21 @@ def test_invalid_top_k_raises_error():
             question="What is the applicant's name?",
             top_k=0,
         )
+
+
+def test_application_id_is_required():
+    with pytest.raises(ValueError, match="A document_id or application_id is required"):
+        retrieve_relevant_chunks(
+            db=Mock(),
+            question="What is the applicant's salary?",
+        )
+
+
+def test_document_and_application_id_cannot_both_be_provided():
+    with pytest.raises(ValueError, match="not both"):
+        retrieve_relevant_chunks(
+            db=Mock(),
+            question="What is the applicant's salary?",
+            document_id=uuid4(),
+            application_id=uuid4(),
+        )

@@ -18,23 +18,13 @@ class BankTransaction(BaseModel):
 
     balance: Decimal | None = Field(default=None, ge=0)
 
-
 class BankStatementExtraction(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     bank_name: str | None = None
-
     account_last_four: str | None = None
-
     statement_start_date: date | None = None
-
     statement_end_date: date | None = None
-
-    opening_balance: Decimal | None = Field(
-        default=None,
-        ge=0,
-    )
-
-    transactions: list[BankTransaction] = Field(
-        default_factory=list,
-    )
+    opening_balance: Decimal | None = Field(default=None, ge=0)
+    closing_balance: Decimal | None = Field(default=None, ge=0)
+    transactions: list[BankTransaction] = Field(default_factory=list)

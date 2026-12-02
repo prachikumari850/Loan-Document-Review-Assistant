@@ -3,6 +3,7 @@ from uuid import UUID
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
+from backend.app.models.document import Document
 from backend.app.models.document_chunk import DocumentChunk
 from backend.app.integrations.embeddings import generate_embedding
 
@@ -11,20 +12,12 @@ def retrieve_relevant_chunks(
     db: Session,
     question: str,
     document_id: UUID | None = None,
+    application_id: UUID | None = None,
     top_k: int = 5,
 ) -> list[dict]:
     """
-    Retrieve document chunks most relevant to a question
-    using PostgreSQL cosine distance.
-
-    Args:
-        db: SQLAlchemy database session.
-        question: User's question.
-        document_id: Optional document ID to restrict search.
-        top_k: Maximum number of chunks to retrieve.
-
-    Returns:
-        Relevant chunks with similarity scores and source details.
+    Retrieve relevant chunks from one document or
+    all documents belonging to one application.
     """
 
     if not question or not question.strip():
@@ -33,26 +26,44 @@ def retrieve_relevant_chunks(
     if top_k <= 0:
         raise ValueError("top_k must be greater than zero.")
 
-    # Step 1: Convert the question into an embedding.
+    if document_id is not None and application_id is not None:
+        raise ValueError(
+            "Provide either document_id or application_id, not both."
+        )
+
+    if document_id is None and application_id is None:
+        raise ValueError(
+            "A document_id or application_id is required."
+        )
+
+    # Step 1: Generate the question embedding.
     question_embedding = generate_embedding(question)
 
-    # Step 2: Calculate cosine distance in PostgreSQL.
+    # Step 2: Calculate cosine distance.
     distance = DocumentChunk.embedding.cosine_distance(
         question_embedding
     )
 
-    statement = select(
-        DocumentChunk,
-        distance.label("distance"),
+    statement = (
+        select(DocumentChunk, distance.label("distance"))
+        .join(
+            Document,
+            Document.id == DocumentChunk.document_id,
+        )
     )
 
-    # Step 3: Optionally restrict search to one document.
+    # Step 3: Apply the requested search scope.
     if document_id is not None:
         statement = statement.where(
             DocumentChunk.document_id == document_id
         )
 
-    # Step 4: Retrieve the nearest chunks.
+    if application_id is not None:
+        statement = statement.where(
+            Document.application_id == application_id
+        )
+
+    # Step 4: Retrieve the most relevant chunks.
     statement = (
         statement
         .order_by(distance)
@@ -61,7 +72,7 @@ def retrieve_relevant_chunks(
 
     results = db.execute(statement).all()
 
-    # Step 5: Format the results.
+    # Step 5: Return chunks with source information.
     retrieved_chunks = []
 
     for chunk, cosine_distance in results:

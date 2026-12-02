@@ -307,9 +307,16 @@ def parse_bank_statement(pdf_path: str) -> dict:
 
                 previous_balance = current_balance
 
+        closing_balance = (
+            transactions[-1].balance
+            if transactions
+            else None
+        )
+
         extraction = BankStatementExtraction(
             **metadata,
             opening_balance=opening_balance,
+            closing_balance=closing_balance,
             transactions=transactions,
         )
 
@@ -319,6 +326,7 @@ def parse_bank_statement(pdf_path: str) -> dict:
             "reconciliation_issues": reconciliation_issues,
             "total_transactions": len(transactions),
             "opening_balance": opening_balance,
+            "closing_balance": closing_balance,
         }
 
     finally:

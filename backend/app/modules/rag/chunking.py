@@ -14,40 +14,34 @@ def chunk_text(
     chunk_overlap: int = 150,
     page_number: int | None = None,
 ) -> list[TextChunk]:
-    """
-    Split extracted document text into smaller overlapping chunks.
-
-    Args:
-        text: Extracted text from a document.
-        chunk_size: Maximum characters in each chunk.
-        chunk_overlap: Characters repeated between consecutive chunks.
-        page_number: Original PDF page number, if known.
-
-    Returns:
-        A list of TextChunk objects.
-    """
 
     if chunk_size <= 0:
-        raise ValueError("chunk_size must be greater than zero.")
+        raise ValueError("Chunk size must be greater than zero.")
 
     if chunk_overlap < 0:
-        raise ValueError("chunk_overlap cannot be negative.")
+        raise ValueError("Chunk overlap cannot be negative.")
 
     if chunk_overlap >= chunk_size:
-        raise ValueError("chunk_overlap must be smaller than chunk_size.")
+        raise ValueError("Chunk overlap must be smaller than chunk size.")
 
     if not text or not text.strip():
         return []
 
     text = " ".join(text.split())
 
-    chunks: list[TextChunk] = []
-
+    chunks = []
     start = 0
     chunk_index = 0
 
     while start < len(text):
+
         end = min(start + chunk_size, len(text))
+
+        if end < len(text):
+            boundary = text.rfind(" ", start, end)
+
+            if boundary > start:
+                end = boundary
 
         content = text[start:end].strip()
 
@@ -59,11 +53,12 @@ def chunk_text(
                     page_number=page_number,
                 )
             )
+
             chunk_index += 1
 
-        if end == len(text):
+        if end >= len(text):
             break
 
-        start = end - chunk_overlap
+        start = max(start + 1, end - chunk_overlap)
 
     return chunks

@@ -37,7 +37,7 @@ def ingest_document_pages(
         page_chunks = chunk_text(
             text=page_text,
             chunk_size=1000,
-            chunk_overlap=150,
+            chunk_overlap=300,
             page_number=page_number,
         )
 
