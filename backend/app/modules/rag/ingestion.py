@@ -4,6 +4,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.document_chunk import DocumentChunk
 from backend.app.modules.rag.chunking import chunk_text
+from backend.app.modules.rag.text_cleaner import clean_rag_text
 from backend.app.integrations.embeddings import generate_embedding
 
 
@@ -13,16 +14,8 @@ def ingest_document_pages(
     pages: list[tuple[int, str]],
 ) -> int:
     """
-    Split document pages into chunks, generate embeddings,
+    Clean document pages, split them into chunks, generate embeddings,
     and save the chunks in PostgreSQL.
-
-    Args:
-        db: SQLAlchemy database session.
-        document_id: ID of the source document.
-        pages: List of (page_number, extracted_text) tuples.
-
-    Returns:
-        Number of chunks saved.
     """
 
     if not pages:
@@ -31,11 +24,13 @@ def ingest_document_pages(
     prepared_chunks = []
     global_chunk_index = 0
 
-    # Step 1: Split every page into chunks.
+    # Step 1: Clean and split every page.
     for page_number, page_text in pages:
 
+        cleaned_text = clean_rag_text(page_text)
+
         page_chunks = chunk_text(
-            text=page_text,
+            text=cleaned_text,
             chunk_size=1000,
             chunk_overlap=300,
             page_number=page_number,

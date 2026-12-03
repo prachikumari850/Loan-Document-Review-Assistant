@@ -8,15 +8,26 @@ from backend.app.models.document_chunk import DocumentChunk
 from backend.app.integrations.embeddings import generate_embedding
 
 
+ALLOWED_DOCUMENT_TYPES = {
+    "payslip",
+    "bank_statement",
+    "pan",
+    "aadhaar",
+    "identity_profile",
+    "other",
+}
+
+
 def retrieve_relevant_chunks(
     db: Session,
     question: str,
     document_id: UUID | None = None,
     application_id: UUID | None = None,
     top_k: int = 5,
+    document_types: list[str] | None = None,
 ) -> list[dict]:
     """
-    Retrieve relevant chunks with document-level source information.
+    Retrieve relevant chunks with optional document-type filtering.
     """
 
     if not question or not question.strip():
@@ -35,15 +46,37 @@ def retrieve_relevant_chunks(
             "A document_id or application_id is required."
         )
 
-    # Step 1: Generate the question embedding.
+    # Step 1: Validate optional document-type filters.
+    if document_types is not None:
+        document_types = [
+            document_type.strip().lower()
+            for document_type in document_types
+            if document_type and document_type.strip()
+        ]
+
+        if not document_types:
+            raise ValueError(
+                "At least one valid document type is required."
+            )
+
+        invalid_types = set(document_types) - ALLOWED_DOCUMENT_TYPES
+
+        if invalid_types:
+            raise ValueError(
+                f"Invalid document types: {sorted(invalid_types)}"
+            )
+
+        document_types = list(set(document_types))
+
+    # Step 2: Generate the question embedding.
     question_embedding = generate_embedding(question)
 
-    # Step 2: Calculate cosine distance.
+    # Step 3: Calculate cosine distance.
     distance = DocumentChunk.embedding.cosine_distance(
         question_embedding
     )
 
-    # Step 3: Join document metadata with retrieved chunks.
+    # Step 4: Join document metadata with retrieved chunks.
     statement = (
         select(
             DocumentChunk,
@@ -57,7 +90,7 @@ def retrieve_relevant_chunks(
         )
     )
 
-    # Step 4: Apply the requested search scope.
+    # Step 5: Apply the requested search scope.
     if document_id is not None:
         statement = statement.where(
             DocumentChunk.document_id == document_id
@@ -68,7 +101,13 @@ def retrieve_relevant_chunks(
             Document.application_id == application_id
         )
 
-    # Step 5: Retrieve the most relevant chunks.
+    # Step 6: Apply optional document-type filtering.
+    if document_types is not None:
+        statement = statement.where(
+            Document.document_type.in_(document_types)
+        )
+
+    # Step 7: Retrieve the most relevant chunks.
     statement = (
         statement
         .order_by(distance)
@@ -77,7 +116,7 @@ def retrieve_relevant_chunks(
 
     results = db.execute(statement).all()
 
-    # Step 6: Return evidence and document metadata.
+    # Step 8: Return evidence and document metadata.
     retrieved_chunks = []
 
     for chunk, document_type, original_filename, cosine_distance in results:

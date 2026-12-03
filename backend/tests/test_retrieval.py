@@ -83,3 +83,79 @@ def test_document_and_application_id_cannot_both_be_provided():
             document_id=uuid4(),
             application_id=uuid4(),
         )
+
+
+def test_retrieval_applies_single_document_type_filter():
+    fake_db = Mock()
+    fake_db.execute.return_value.all.return_value = []
+
+    with patch(
+        "backend.app.modules.rag.retrieval.generate_embedding",
+        return_value=[0.1] * 768,
+    ):
+        retrieve_relevant_chunks(
+            db=fake_db,
+            question="What is the monthly salary?",
+            application_id=uuid4(),
+            document_types=["payslip"],
+        )
+
+    statement = fake_db.execute.call_args.args[0]
+    compiled = statement.compile()
+
+    assert "document_type" in str(statement.whereclause)
+    assert any(
+        value == ["payslip"]
+        for value in compiled.params.values()
+    )
+
+
+def test_retrieval_applies_multiple_document_type_filters():
+    fake_db = Mock()
+    fake_db.execute.return_value.all.return_value = []
+
+    with patch(
+        "backend.app.modules.rag.retrieval.generate_embedding",
+        return_value=[0.1] * 768,
+    ):
+        retrieve_relevant_chunks(
+            db=fake_db,
+            question="Does salary match bank credits?",
+            application_id=uuid4(),
+            document_types=["payslip", "bank_statement"],
+        )
+
+    statement = fake_db.execute.call_args.args[0]
+    compiled = statement.compile()
+
+    assert "document_type" in str(statement.whereclause)
+
+    filter_values = [
+        value
+        for value in compiled.params.values()
+        if isinstance(value, list)
+    ]
+
+    assert any(
+        set(value) == {"payslip", "bank_statement"}
+        for value in filter_values
+    )
+
+
+def test_retrieval_without_document_type_filter_searches_all_types():
+    fake_db = Mock()
+    fake_db.execute.return_value.all.return_value = []
+
+    with patch(
+        "backend.app.modules.rag.retrieval.generate_embedding",
+        return_value=[0.1] * 768,
+    ):
+        retrieve_relevant_chunks(
+            db=fake_db,
+            question="Summarize all available documents.",
+            application_id=uuid4(),
+        )
+
+    statement = fake_db.execute.call_args.args[0]
+
+    assert "document_type" not in str(statement.whereclause)

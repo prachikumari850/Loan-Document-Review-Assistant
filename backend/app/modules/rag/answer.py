@@ -163,6 +163,51 @@ def get_financial_question_type(question: str) -> str | None:
     return None
 
 
+def get_retrieval_document_types(question: str) -> list[str] | None:
+    """
+    Select relevant document types for a question.
+
+    Return None for general questions so all document types
+    remain searchable.
+    """
+
+    financial_type = get_financial_question_type(question)
+
+    if financial_type == "salary_matching":
+        return ["payslip", "bank_statement"]
+
+    if financial_type == "bank_statement":
+        return ["bank_statement"]
+
+    if financial_type == "salary":
+        return ["payslip"]
+
+    normalized_question = question.casefold()
+
+    identity_keywords = (
+        "date of birth",
+        "birth date",
+        "dob",
+        "applicant name",
+        "full name",
+        "applicant's name",
+        "pan",
+        "aadhaar",
+        "aadhar",
+        "identity document",
+    )
+
+    if any(keyword in normalized_question for keyword in identity_keywords):
+        return [
+            "identity_profile",
+            "pan",
+            "aadhaar",
+            "payslip",
+        ]
+
+    return None
+
+
 def build_salary_answer(
     payslip: dict,
     bank_matching: dict,
@@ -413,13 +458,21 @@ def generate_rag_answer(
     if not question or not question.strip():
         raise ValueError("Question cannot be empty.")
 
-    # Step 1: Retrieve relevant document chunks.
+    # Step 1: Determine relevant document types.
+    document_types = get_retrieval_document_types(question)
+
+    # If the user selected a specific document, respect that
+    # document scope instead of applying automatic type filtering.
+    if document_id is not None:
+        document_types = None
+
     retrieved_chunks = retrieve_relevant_chunks(
         db=db,
         question=question,
         document_id=document_id,
         application_id=application_id,
         top_k=top_k,
+        document_types=document_types,
     )
 
     if not retrieved_chunks:

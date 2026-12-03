@@ -8,6 +8,7 @@ from backend.app.modules.rag.answer import (
     build_salary_matching_answer,
     generate_rag_answer,
     get_verification_for_sources,
+    get_retrieval_document_types,
 )
 
 
@@ -434,3 +435,66 @@ def test_salary_reconciliation_lookup_requires_both_document_ids():
         "bank_statement_document_id" in expression
         for expression in filter_expressions
     )
+
+
+@pytest.mark.parametrize(
+    "question, expected_types",
+    [
+        (
+            "Does the monthly salary match the bank credits?",
+            ["payslip", "bank_statement"],
+        ),
+        (
+            "What is the bank statement closing balance?",
+            ["bank_statement"],
+        ),
+        (
+            "What is the applicant's monthly salary?",
+            ["payslip"],
+        ),
+        (
+            "What is the applicant's date of birth?",
+            ["identity_profile", "pan", "aadhaar", "payslip"],
+        ),
+        (
+            "What is the applicant's full name?",
+            ["identity_profile", "pan", "aadhaar", "payslip"],
+        ),
+        (
+            "What is the applicant's PAN?",
+            ["identity_profile", "pan", "aadhaar", "payslip"],
+        ),
+        (
+            "What is the Aadhaar number?",
+            ["identity_profile", "pan", "aadhaar", "payslip"],
+        ),
+        (
+            "Summarize all available documents.",
+            None,
+        ),
+        (
+            "What information is available in this application?",
+            None,
+        ),
+    ],
+)
+def test_retrieval_document_types(
+    question,
+    expected_types,
+):
+    assert get_retrieval_document_types(question) == expected_types
+
+
+def test_salary_matching_takes_priority_over_salary():
+    question = "Does the monthly salary match the bank credits?"
+
+    assert get_retrieval_document_types(question) == [
+        "payslip",
+        "bank_statement",
+    ]
+
+
+def test_general_question_does_not_apply_document_filter():
+    question = "Summarize the available application information."
+
+    assert get_retrieval_document_types(question) is None
