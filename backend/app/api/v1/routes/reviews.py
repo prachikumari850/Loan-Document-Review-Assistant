@@ -45,6 +45,43 @@ class ReviewDecisionRequest(BaseModel):
     actor_name: str
     comments: str
 
+
+@router.get("/")
+def get_all_reviews(
+    db: Session = Depends(get_db),
+):
+    records = (
+        db.query(ReviewCase, VerificationResult)
+        .join(
+            VerificationResult,
+            ReviewCase.verification_result_id == VerificationResult.id,
+        )
+        .order_by(ReviewCase.created_at.desc())
+        .all()
+    )
+
+    reviews = [
+        {
+            "review_case_id": str(review.id),
+            "verification_id": str(verification.id),
+            "application_id": str(verification.application_id),
+            "overall_status": verification.overall_status,
+            "assigned_reviewer": review.assigned_reviewer,
+            "review_status": review.review_status,
+            "decision": review.decision,
+            "reviewer_comments": review.reviewer_comments,
+            "created_at": review.created_at,
+            "updated_at": review.updated_at,
+        }
+        for review, verification in records
+    ]
+
+    return {
+        "total_reviews": len(reviews),
+        "reviews": reviews,
+    }
+
+
 @router.get("/pending")
 def get_pending_reviews(
     db: Session = Depends(get_db),

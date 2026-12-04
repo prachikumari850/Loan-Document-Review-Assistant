@@ -1,0 +1,616 @@
+import json
+
+import streamlit as st
+
+from frontend.services.api_client import (
+    get,
+    patch,
+    post,
+    APIError,
+)
+
+
+def parse_json_data(value):
+    if isinstance(value, str):
+        try:
+            return json.loads(value)
+        except json.JSONDecodeError:
+            return value
+
+    return value
+
+
+def load_all_reviews():
+    response = get("/api/v1/reviews/")
+
+    if not isinstance(response, dict):
+        raise ValueError("Unexpected reviews response.")
+
+    return response.get("reviews", [])
+
+
+def load_verification(verification_id):
+    return get(
+        f"/api/v1/verification/{verification_id}"
+    )
+
+
+def load_review_history(review_id):
+    return get(
+        f"/api/v1/reviews/{review_id}/history"
+    )
+
+
+st.markdown(
+    """
+    <style>
+    .stApp {
+        background: #F6F7FC;
+    }
+
+    .main .block-container {
+        padding: 2rem 2.2rem 3rem;
+        max-width: 1600px;
+    }
+
+    [data-testid="stSidebar"] {
+        background: linear-gradient(180deg, #172B4D, #253B61);
+    }
+
+    [data-testid="stSidebar"] * {
+        color: white;
+    }
+
+    [data-testid="stSidebar"] [data-testid="stRadio"] label {
+        color: #E8EAF8;
+    }
+
+    .page-title {
+        color: #172B4D;
+        font-size: 30px;
+        font-weight: 800;
+    }
+
+    .page-subtitle {
+        color: #77839A;
+        font-size: 14px;
+        margin-bottom: 22px;
+    }
+
+    .section-heading {
+        color: #172B4D;
+        font-size: 21px;
+        font-weight: 750;
+        margin-bottom: 12px;
+    }
+
+    div[data-testid="stMetric"] {
+        background: white;
+        border: 1px solid #E8EAF2;
+        border-radius: 13px;
+        padding: 19px;
+        box-shadow: 0 4px 14px rgba(36, 48, 80, 0.05);
+    }
+
+    div[data-testid="stVerticalBlockBorderWrapper"] {
+        background: white;
+        border: 1px solid #E8EAF2;
+        border-radius: 13px;
+        box-shadow: 0 4px 14px rgba(36, 48, 80, 0.04);
+    }
+
+    div[data-testid="stButton"] button {
+        border-radius: 9px;
+        font-weight: 650;
+    }
+
+    div[data-testid="stButton"] button[kind="primary"] {
+        background: #E85D91;
+        color: white;
+        border: none;
+    }
+
+    div[data-testid="stButton"] button[kind="primary"]:hover {
+        background: #D7477D;
+        color: white;
+    }
+
+    hr {
+        border-color: #E5E8F0;
+    }
+    </style>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+st.markdown(
+    """
+    <div class="review-header">
+        <div class="review-heading">
+            Credit Officer Reviews
+        </div>
+        <div class="review-subheading">
+            Review verification findings and manage
+            manual credit assessment cases.
+        </div>
+    </div>
+    """,
+    unsafe_allow_html=True,
+)
+
+
+if "selected_review" not in st.session_state:
+    st.session_state.selected_review = None
+
+
+try:
+    
+    all_reviews = load_all_reviews()
+
+    st.markdown(
+        '<div class="review-section">Review Queue</div>',
+        unsafe_allow_html=True,
+    )
+
+    review_groups = {
+        "pending": "Pending Reviews",
+        "in_review": "In Progress",
+        "completed": "Completed Reviews",
+    }
+
+    st.caption(f"{len(all_reviews)} total review case(s)")
+
+    for status_value, section_title in review_groups.items():
+        reviews = [
+            review
+            for review in all_reviews
+            if review.get("review_status") == status_value
+        ]
+
+        with st.expander(
+            f"{section_title} ({len(reviews)})",
+            expanded=status_value != "completed",
+        ):
+            if not reviews:
+                st.info("No cases in this section.")
+
+            for review in reviews:
+                review_id = review.get("review_case_id")
+
+                with st.container(border=True):
+                    col1, col2 = st.columns([4, 1])
+
+                    with col1:
+                        st.markdown(
+                            f"**Application:** "
+                            f"{review.get('application_id', 'N/A')}"
+                        )
+
+                        st.caption(
+                            f"Verification: "
+                            f"{review.get('overall_status', 'N/A')} "
+                            f"| Review: "
+                            f"{review.get('review_status', 'N/A')}"
+                        )
+
+                        st.caption(
+                            f"Reviewer: "
+                            f"{review.get('assigned_reviewer') or 'Unassigned'}"
+                        )
+
+                        if review.get("decision"):
+                            st.caption(
+                                f"Decision: {review['decision']}"
+                            )
+
+                    with col2:
+                        if st.button(
+                            "Open Review",
+                            key=f"open_{review_id}",
+                            use_container_width=True,
+                        ):
+                            st.session_state.selected_review = review
+                            st.rerun()
+
+    selected_review = st.session_state.selected_review
+
+    if selected_review:
+        st.divider()
+
+        review_id = selected_review.get("review_case_id")
+        verification_id = selected_review.get("verification_id")
+
+        st.markdown(
+            '<div class="review-section">Review Workspace</div>',
+            unsafe_allow_html=True,
+        )
+
+        if st.button("← Back to Review Queue"):
+            st.session_state.selected_review = None
+            st.rerun()
+
+        st.write(
+            f"**Review Case ID:** `{review_id}`"
+        )
+
+        st.write(
+            f"**Application ID:** "
+            f"`{selected_review.get('application_id', 'N/A')}`"
+        )
+
+        st.write(
+            f"**Current Review Status:** "
+            f"`{selected_review.get('review_status', 'pending')}`"
+        )
+
+        review_status = selected_review.get(
+            "review_status",
+            "pending",
+        )
+
+        st.divider()
+
+        st.markdown("### Verification Findings")
+
+        verification = load_verification(
+            verification_id
+        )
+
+        result_data = parse_json_data(
+            verification.get("result_data", {})
+        )
+
+        if isinstance(result_data, dict):
+            extracted_data = result_data.get(
+                "extracted_data",
+                {},
+            )
+
+            verification_findings = result_data.get(
+                "verification",
+                {},
+            )
+
+            reconciliation_issues = result_data.get(
+                "bank_reconciliation_issues",
+                [],
+            )
+
+            tab1, tab2, tab3, tab4 = st.tabs(
+                [
+                    "Payslip",
+                    "Bank Statement",
+                    "Identity",
+                    "Complete Result",
+                ]
+            )
+
+            with tab1:
+                st.markdown("#### Payslip Information")
+
+                payslip_data = extracted_data.get(
+                    "payslip",
+                    {},
+                )
+
+                if payslip_data:
+                    st.json(payslip_data)
+                else:
+                    st.info("No payslip extraction data available.")
+
+                salary_check = verification_findings.get(
+                    "salary_calculation"
+                )
+
+                if salary_check:
+                    st.markdown("#### Salary Calculation Check")
+                    st.json(salary_check)
+
+            with tab2:
+                st.markdown("#### Bank Statement Information")
+
+                bank_data = extracted_data.get(
+                    "bank_statement",
+                    {},
+                )
+
+                if bank_data:
+                    st.json(bank_data)
+                else:
+                    st.info("No bank extraction data available.")
+
+                bank_check = verification_findings.get(
+                    "bank_salary_matching"
+                )
+
+                if bank_check:
+                    st.markdown("#### Bank Salary Matching")
+                    st.json(bank_check)
+
+                st.markdown("#### Reconciliation Issues")
+
+                if reconciliation_issues:
+                    st.warning(
+                        f"{len(reconciliation_issues)} issue(s) found."
+                    )
+                    st.json(reconciliation_issues)
+                else:
+                    st.success(
+                        "No reconciliation issues reported."
+                    )
+
+            with tab3:
+                st.markdown("#### Identity Information")
+
+                identity_data = extracted_data.get(
+                    "identity_document",
+                    {},
+                )
+
+                identity_check = verification_findings.get(
+                    "identity_name_matching"
+                )
+
+                if identity_data:
+                    st.json(identity_data)
+                else:
+                    st.info(
+                        "No identity document was included."
+                    )
+
+                if identity_check:
+                    st.markdown("#### Identity Name Matching")
+                    st.json(identity_check)
+
+            with tab4:
+                st.json(result_data)
+
+        else:
+            st.warning(
+                "Verification result is not available in the expected format."
+            )
+            st.write(result_data)
+
+        st.divider()
+
+        st.markdown("### Reviewer Assignment")
+
+        if review_status != "completed":
+            with st.form("assignment_form"):
+                reviewer_name = st.text_input(
+                    "Assigned reviewer",
+                    value=(
+                        selected_review.get("assigned_reviewer")
+                        or ""
+                    ),
+                    placeholder="Enter credit officer name",
+                )
+
+                actor_name = st.text_input(
+                    "Action performed by",
+                    placeholder="Enter your name",
+                )
+
+                assign_clicked = st.form_submit_button(
+                    "Assign Reviewer",
+                    use_container_width=True,
+                )
+
+            if assign_clicked:
+                if not reviewer_name.strip() or not actor_name.strip():
+                    st.error(
+                        "Reviewer name and your name are required."
+                    )
+                else:
+                    current_reviewer = (
+                        selected_review.get("assigned_reviewer") or ""
+                    ).strip()
+
+                    new_reviewer = reviewer_name.strip()
+
+                    if current_reviewer.casefold() == new_reviewer.casefold():
+                        st.info(
+                            f"{new_reviewer} is already assigned to this review."
+                        )
+                    else:
+                        response = patch(
+                            f"/api/v1/reviews/{review_id}/assign",
+                            json={
+                                "assigned_reviewer": new_reviewer,
+                                "actor_name": actor_name.strip(),
+                            },
+                        )
+
+                        selected_review["assigned_reviewer"] = new_reviewer
+
+                        st.session_state.selected_review = selected_review
+
+                        st.success(
+                            response.get(
+                                "message",
+                                "Reviewer assigned successfully.",
+                            )
+                        )
+
+                        st.rerun()
+
+        st.divider()
+
+        st.markdown("### Review Actions")
+
+        if review_status != "completed":
+
+            if review_status == "pending":
+                if st.button(
+                    "Start Review",
+                    use_container_width=True,
+                ):
+                    actor = st.session_state.get(
+                        "review_actor_name",
+                        "",
+                    )
+
+                    st.session_state.show_start_review_form = True
+
+                if st.session_state.get(
+                    "show_start_review_form",
+                    False,
+                ):
+                    with st.form("start_review_form"):
+                        start_actor = st.text_input(
+                            "Your name",
+                            key="start_review_actor",
+                        )
+
+                        start_comments = st.text_area(
+                            "Review notes (optional)",
+                        )
+
+                        start_clicked = st.form_submit_button(
+                            "Confirm Start Review",
+                            use_container_width=True,
+                        )
+
+                    if start_clicked:
+                        if not start_actor.strip():
+                            st.error("Your name is required.")
+                        else:
+                            response = patch(
+                                f"/api/v1/reviews/{review_id}/status",
+                                json={
+                                    "review_status": "in_review",
+                                    "actor_name": start_actor.strip(),
+                                    "comments": start_comments.strip() or None,
+                                },
+                            )
+
+                            selected_review["review_status"] = "in_review"
+
+                            st.session_state.selected_review = selected_review
+                            st.session_state.show_start_review_form = False
+
+                            st.success(
+                                response.get(
+                                    "message",
+                                    "Review started successfully.",
+                                )
+                            )
+
+                            st.rerun()
+
+            elif review_status == "in_review":
+
+                with st.form("decision_form"):
+                    st.markdown("#### Submit Review Decision")
+
+                    decision = st.selectbox(
+                        "Decision",
+                        [
+                            "approved",
+                            "rejected",
+                            "needs_more_information",
+                        ],
+                        format_func=lambda value: {
+                            "approved": "Approve",
+                            "rejected": "Reject",
+                            "needs_more_information": "Needs More Information",
+                        }[value],
+                    )
+
+                    decision_actor = st.text_input(
+                        "Your name",
+                        key="decision_actor",
+                    )
+
+                    decision_comments = st.text_area(
+                        "Comments / Reason for decision",
+                    )
+
+                    decision_clicked = st.form_submit_button(
+                        "Submit Decision",
+                        use_container_width=True,
+                    )
+
+                if decision_clicked:
+                    if not decision_actor.strip() or not decision_comments.strip():
+                        st.error(
+                            "Your name and decision comments are required."
+                        )
+                    else:
+                        response = post(
+                            f"/api/v1/reviews/{review_id}/decision",
+                            json={
+                                "decision": decision,
+                                "actor_name": decision_actor.strip(),
+                                "comments": decision_comments.strip(),
+                            },
+                        )
+
+                        selected_review["review_status"] = "completed"
+                        selected_review["decision"] = decision
+
+                        st.session_state.selected_review = selected_review
+
+                        st.success(
+                            response.get(
+                                "message",
+                                "Decision submitted successfully.",
+                            )
+                        )
+
+                        st.rerun()
+
+        else:
+            st.success(
+                f"Review completed. Decision: "
+                f"{selected_review.get('decision', 'N/A')}"
+            )
+
+        st.divider()
+
+        st.markdown("### Review History")
+
+        history = load_review_history(review_id)
+
+        history_records = history.get("history", [])
+
+        if history_records:
+            for record in history_records:
+                with st.container(border=True):
+                    st.write(
+                        f"**{record.get('action_type', 'Action')}**"
+                    )
+
+                    st.caption(
+                        f"By: {record.get('actor_name', 'N/A')}"
+                    )
+
+                    st.caption(
+                        f"Date: {record.get('created_at', 'N/A')}"
+                    )
+
+                    if record.get("previous_value") is not None:
+                        st.write(
+                            f"Previous: {record['previous_value']}"
+                        )
+
+                    if record.get("new_value") is not None:
+                        st.write(
+                            f"New: {record['new_value']}"
+                        )
+
+                    if record.get("comments"):
+                        st.write(
+                            f"Comments: {record['comments']}"
+                        )
+        else:
+            st.info("No review history available.")
+
+except APIError as error:
+    st.error(str(error))
+
+except (ValueError, TypeError, AttributeError, KeyError) as error:
+    st.error(
+        f"Unable to display review information: {error}"
+    )
