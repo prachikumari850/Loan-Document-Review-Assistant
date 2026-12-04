@@ -1,12 +1,10 @@
 from dataclasses import dataclass
 
-
 @dataclass
 class TextChunk:
     chunk_index: int
     content: str
     page_number: int | None = None
-
 
 def chunk_text(
     text: str,
@@ -27,7 +25,13 @@ def chunk_text(
     if not text or not text.strip():
         return []
 
-    text = " ".join(text.split())
+    lines = [
+        " ".join(line.split())
+        for line in text.splitlines()
+        if line.strip()
+    ]
+
+    text = "\n".join(lines)
 
     chunks = []
     start = 0
@@ -39,6 +43,9 @@ def chunk_text(
 
         if end < len(text):
             boundary = text.rfind(" ", start, end)
+            newline_boundary = text.rfind("\n", start, end)
+
+            boundary = max(boundary, newline_boundary)
 
             if boundary > start:
                 end = boundary

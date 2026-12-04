@@ -6,6 +6,7 @@ from sqlalchemy import (
     ForeignKey,
     Integer,
     String,
+    UniqueConstraint,
     func,
 )
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -17,6 +18,14 @@ from backend.app.db.base import Base
 class Document(Base):
 
     __tablename__ = "documents"
+
+    __table_args__ = (
+        UniqueConstraint(
+            "application_id",
+            "sha256",
+            name="uq_documents_application_sha256",
+        ),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(
         Uuid(as_uuid=True),

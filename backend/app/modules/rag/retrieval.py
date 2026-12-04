@@ -5,8 +5,7 @@ from sqlalchemy.orm import Session
 
 from backend.app.models.document import Document
 from backend.app.models.document_chunk import DocumentChunk
-from backend.app.integrations.embeddings import generate_embedding
-
+from backend.app.integrations.embeddings import generate_query_embedding
 
 ALLOWED_DOCUMENT_TYPES = {
     "payslip",
@@ -69,7 +68,7 @@ def retrieve_relevant_chunks(
         document_types = list(set(document_types))
 
     # Step 2: Generate the question embedding.
-    question_embedding = generate_embedding(question)
+    question_embedding = generate_query_embedding(question)
 
     # Step 3: Calculate cosine distance.
     distance = DocumentChunk.embedding.cosine_distance(

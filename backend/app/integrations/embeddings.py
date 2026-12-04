@@ -1,22 +1,11 @@
 import httpx
 
-
 OLLAMA_BASE_URL = "http://localhost:11434"
 EMBEDDING_MODEL = "nomic-embed-text"
 EXPECTED_DIMENSIONS = 768
 
 
-def generate_embedding(text: str) -> list[float]:
-    """
-    Generate a 768-dimensional embedding using Ollama.
-
-    Args:
-        text: Text content to convert into an embedding.
-
-    Returns:
-        A list containing 768 floating-point numbers.
-    """
-
+def _generate_embedding(text: str) -> list[float]:
     if not text or not text.strip():
         raise ValueError("Text cannot be empty.")
 
@@ -29,11 +18,9 @@ def generate_embedding(text: str) -> list[float]:
             },
             timeout=60.0,
         )
-
         response.raise_for_status()
 
         result = response.json()
-
         embeddings = result.get("embeddings")
 
         if not embeddings or not embeddings[0]:
@@ -63,3 +50,25 @@ def generate_embedding(text: str) -> list[float]:
         raise RuntimeError(
             f"Ollama returned HTTP error: {exc.response.status_code}"
         ) from exc
+
+
+def generate_document_embedding(text: str) -> list[float]:
+    if not text or not text.strip():
+        raise ValueError("Text cannot be empty.")
+
+    return _generate_embedding(
+        f"search_document: {text}"
+    )
+
+
+def generate_query_embedding(text: str) -> list[float]:
+    if not text or not text.strip():
+        raise ValueError("Text cannot be empty.")
+
+    return _generate_embedding(
+        f"search_query: {text}"
+    )
+
+
+def generate_embedding(text: str) -> list[float]:
+    return _generate_embedding(text)

@@ -647,7 +647,17 @@ with st.form("document_upload_form", clear_on_submit=True):
                 st.rerun()
 
             except APIError as error:
-                st.error(str(error))
+                error_message = str(error)
+
+                if "API Error (409)" in error_message:
+                    st.warning(
+                        "This document has already been uploaded "
+                        "for the selected application."
+                    )
+                    st.caption(error_message)
+
+                else:
+                    st.error(error_message)
 
 
 st.divider()

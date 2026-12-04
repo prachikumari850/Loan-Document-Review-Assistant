@@ -193,7 +193,7 @@ def find_identity_field_evidence(
 def attach_identity_evidence(
     data: dict,
     document_text: str,
-    expected_document_type: str,
+    expected_document_type: str = "identity_profile",
 ) -> dict:
     """
     Attach evidence and identity references directly
@@ -245,7 +245,8 @@ def attach_identity_evidence(
 
                 break
 
-    data["document_type"] = expected_document_type.upper()
+    if expected_document_type:
+        data["document_type"] = expected_document_type.upper()
 
     return data
 

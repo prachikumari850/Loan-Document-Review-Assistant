@@ -5,7 +5,7 @@ from sqlalchemy.orm import Session
 from backend.app.models.document_chunk import DocumentChunk
 from backend.app.modules.rag.chunking import chunk_text
 from backend.app.modules.rag.text_cleaner import clean_rag_text
-from backend.app.integrations.embeddings import generate_embedding
+from backend.app.integrations.embeddings import generate_document_embedding
 
 
 def ingest_document_pages(
@@ -54,7 +54,7 @@ def ingest_document_pages(
     records = []
 
     for chunk in prepared_chunks:
-        embedding = generate_embedding(chunk["content"])
+        embedding = generate_document_embedding(chunk["content"])
 
         records.append(
             DocumentChunk(

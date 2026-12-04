@@ -11,7 +11,7 @@ from fastapi import (
     status,
 )
 from sqlalchemy import select
-from sqlalchemy.exc import SQLAlchemyError
+from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from sqlalchemy.orm import Session
 
 from backend.app.db.session import get_db 
@@ -77,6 +77,21 @@ async def upload_document(
 
     file_details = await save_uploaded_file(file)
 
+    existing_document = db.execute(
+        select(Document).where(
+            Document.application_id == application_id,
+            Document.sha256 == file_details["sha256"],
+        ).limit(1)
+    ).scalar_one_or_none()
+
+    if existing_document:
+        Path(file_details["storage_path"]).unlink(missing_ok=True)
+
+        raise HTTPException(
+            status_code=status.HTTP_409_CONFLICT,
+            detail="This file has already been uploaded for this application.",
+        )
+
     document = Document(
         application_id=application_id,
         document_type=document_type,
@@ -95,6 +110,28 @@ async def upload_document(
         db.refresh(document)
 
         return document
+
+    except IntegrityError as error:
+        db.rollback()
+
+        Path(file_details["storage_path"]).unlink(missing_ok=True)
+
+        constraint_name = getattr(
+            getattr(error.orig, "diag", None),
+            "constraint_name",
+            None,
+        )
+
+        if constraint_name == "uq_documents_application_sha256":
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="This file has already been uploaded for this application.",
+            )
+
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Database integrity error while saving document.",
+        )
 
     except SQLAlchemyError:
         db.rollback()

@@ -28,7 +28,7 @@ def test_retrieval_returns_matching_chunks():
     fake_embedding = [0.1] * 768
 
     with patch(
-        "backend.app.modules.rag.retrieval.generate_embedding",
+        "backend.app.modules.rag.retrieval.generate_query_embedding",
         return_value=fake_embedding,
     ):
         results = retrieve_relevant_chunks(
@@ -90,7 +90,7 @@ def test_retrieval_applies_single_document_type_filter():
     fake_db.execute.return_value.all.return_value = []
 
     with patch(
-        "backend.app.modules.rag.retrieval.generate_embedding",
+        "backend.app.modules.rag.retrieval.generate_query_embedding",
         return_value=[0.1] * 768,
     ):
         retrieve_relevant_chunks(
@@ -115,7 +115,7 @@ def test_retrieval_applies_multiple_document_type_filters():
     fake_db.execute.return_value.all.return_value = []
 
     with patch(
-        "backend.app.modules.rag.retrieval.generate_embedding",
+        "backend.app.modules.rag.retrieval.generate_query_embedding",
         return_value=[0.1] * 768,
     ):
         retrieve_relevant_chunks(
@@ -147,7 +147,7 @@ def test_retrieval_without_document_type_filter_searches_all_types():
     fake_db.execute.return_value.all.return_value = []
 
     with patch(
-        "backend.app.modules.rag.retrieval.generate_embedding",
+        "backend.app.modules.rag.retrieval.generate_query_embedding",
         return_value=[0.1] * 768,
     ):
         retrieve_relevant_chunks(
