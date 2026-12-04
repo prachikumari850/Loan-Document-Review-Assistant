@@ -14,13 +14,20 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session
 
-from backend.app.db.session import get_db
+from backend.app.db.session import get_db 
 from backend.app.models.application import Application
 from backend.app.models.document import Document
-from backend.app.schemas.document import DocumentResponse
 from backend.app.modules.documents.storage import save_uploaded_file
 from backend.app.modules.documents.processing_service import process_document
-
+from backend.app.models.document_extraction import DocumentExtraction
+from backend.app.schemas.document import (
+    DocumentResponse,
+    DocumentExtractionResponse,
+    DocumentStructuredExtractionResponse,
+)
+from backend.app.models.document_structured_extraction import (
+    DocumentStructuredExtraction,
+)
 
 router = APIRouter(
     prefix="/documents",
@@ -219,6 +226,64 @@ def get_document(
 
     return document
 
+
+# --------------------------------------------------
+# 6. GET DOCUMENT EXTRACTIONS
+# --------------------------------------------------
+
+@router.get(
+    "/{document_id}/extractions",
+    response_model=list[DocumentExtractionResponse],
+)
+def get_document_extractions(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+):
+    document = db.get(Document, document_id)
+
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    extractions = db.scalars(
+        select(DocumentExtraction)
+        .where(
+            DocumentExtraction.document_id == document_id
+        )
+        .order_by(DocumentExtraction.page_number.asc())
+    ).all()
+
+    return extractions
+
+# --------------------------------------------------
+# 7. GET STRUCTURED DOCUMENT EXTRACTION
+# --------------------------------------------------
+
+@router.get(
+    "/{document_id}/structured-extraction",
+    response_model=DocumentStructuredExtractionResponse | None,
+)
+def get_document_structured_extraction(
+    document_id: UUID,
+    db: Session = Depends(get_db),
+):
+    document = db.get(Document, document_id)
+
+    if not document:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Document not found.",
+        )
+
+    extraction = db.scalars(
+        select(DocumentStructuredExtraction).where(
+            DocumentStructuredExtraction.document_id == document_id
+        )
+    ).first()
+
+    return extraction
 
 # --------------------------------------------------
 # 6. DELETE DOCUMENT

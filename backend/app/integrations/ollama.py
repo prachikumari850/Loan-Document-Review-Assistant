@@ -193,6 +193,7 @@ def find_identity_field_evidence(
 def attach_identity_evidence(
     data: dict,
     document_text: str,
+    expected_document_type: str,
 ) -> dict:
     """
     Attach evidence and identity references directly
@@ -244,8 +245,7 @@ def attach_identity_evidence(
 
                 break
 
-    # This source is explicitly a fictional identity profile.
-    data["document_type"] = "IDENTITY_PROFILE"
+    data["document_type"] = expected_document_type.upper()
 
     return data
 
@@ -376,6 +376,7 @@ DOCUMENT:
 
 def extract_identity_fields(
     document_text: str,
+    expected_document_type: str = "identity_profile",
 ) -> IdentityExtraction:
     """
     Extract identity fields from document text using Ollama.
@@ -390,7 +391,9 @@ def extract_identity_fields(
     prompt = f"""
 You are a precise identity document data extraction system.
 
-Extract these fields from the supplied document:
+The uploaded document type is: {expected_document_type.upper()}
+
+Extract the following fields from the supplied document:
 
 1. full_name
    - Extract the person's full name.
@@ -401,18 +404,17 @@ Extract these fields from the supplied document:
    - Do not confuse it with other dates.
 
 3. document_type
-   - Use PAN, AADHAAR, IDENTITY_PROFILE, or OTHER.
-   - This document is a fictional identity profile, not a government ID.
-   - Return IDENTITY_PROFILE for this document.
+   - Use the supplied document type: {expected_document_type.upper()}.
+   - Do not change it based on your own classification.
 
 4. pan_reference_masked
    - Extract only the PAN reference as displayed.
-   - Never infer or generate a real PAN number.
+   - Never infer or generate a PAN number.
    - Return null if unavailable.
 
 5. aadhaar_reference_masked
    - Extract only the Aadhaar reference as displayed.
-   - Never infer or generate a real Aadhaar number.
+   - Never infer or generate an Aadhaar number.
    - Return null if unavailable.
 
 IMPORTANT RULES:
@@ -457,10 +459,10 @@ DOCUMENT TEXT:
 
         extracted_data = json.loads(raw_output)
 
-        # Replace model-generated evidence with source evidence.
         extracted_data = attach_identity_evidence(
             data=extracted_data,
             document_text=document_text,
+            expected_document_type=expected_document_type,
         )
 
         return IdentityExtraction.model_validate(extracted_data)
