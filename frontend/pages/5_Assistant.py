@@ -124,33 +124,71 @@ def load_documents(application_id):
     return documents
 
 
-def format_source(source):
-    filename = source.get("file_name", "Unknown document")
-    document_type = source.get("document_type", "Unknown")
-    page_number = source.get("page_number", "N/A")
-    similarity = source.get("similarity_score")
+def format_sources(sources):
+    grouped_sources = {}
 
-    st.markdown(
-        f"""
-        <div class="source-card">
-            <div class="source-title">{filename}</div>
-            <div class="source-detail">
-                Type: {document_type} |
-                Page: {page_number}
-            </div>
-        </div>
-        """,
-        unsafe_allow_html=True,
-    )
+    for source in sources:
+        document_id = source.get("document_id")
 
-    if similarity is not None:
-        st.caption(f"Similarity score: {similarity}")
+        key = document_id or source.get(
+            "file_name",
+            "Unknown document",
+        )
 
-    evidence = source.get("evidence_text")
+        if key not in grouped_sources:
+            grouped_sources[key] = {
+                "file_name": source.get(
+                    "file_name",
+                    "Unknown document",
+                ),
+                "document_type": source.get(
+                    "document_type",
+                    "Unknown",
+                ),
+                "chunks": [],
+            }
 
-    if evidence:
-        with st.expander("View supporting evidence"):
-            st.text(evidence)
+        grouped_sources[key]["chunks"].append(source)
+
+    for document in grouped_sources.values():
+        chunks = document["chunks"]
+
+        pages = sorted({
+            chunk.get("page_number")
+            for chunk in chunks
+            if chunk.get("page_number") is not None
+        })
+
+        page_labels = ", ".join(str(page) for page in pages)
+        page_labels = page_labels or "N/A"
+
+        with st.container(border=True):
+            st.markdown(f"**{document['file_name']}**")
+
+            st.caption(
+                f"Type: {document['document_type']} "
+                f"| Pages: {page_labels} "
+                f"| Evidence chunks: {len(chunks)}"
+            )
+
+            for index, chunk in enumerate(chunks, start=1):
+                page_number = chunk.get("page_number", "N/A")
+                similarity = chunk.get("similarity_score")
+
+                with st.expander(
+                    f"Evidence {index} · Page {page_number}"
+                ):
+                    if similarity is not None:
+                        st.caption(
+                            f"Similarity score: {similarity}"
+                        )
+
+                    evidence = chunk.get("evidence_text")
+
+                    if evidence:
+                        st.text(evidence)
+                    else:
+                        st.info("No evidence text available.")
 
 
 def ask_assistant(question, scope, application_id, document_id=None):
@@ -250,8 +288,7 @@ try:
                 if sources:
                     st.markdown("**Supporting Sources**")
 
-                    for source in sources:
-                        format_source(source)
+                    format_sources(sources)
 
     question = st.chat_input(
         "Ask something about the selected documents..."
@@ -295,8 +332,7 @@ try:
                     if sources:
                         st.markdown("**Supporting Sources**")
 
-                        for source in sources:
-                            format_source(source)
+                        format_sources(sources)
                     else:
                         st.info("No supporting sources were returned.")
 
