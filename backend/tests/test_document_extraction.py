@@ -98,7 +98,10 @@ def test_missing_pdf_file():
 
 
 def test_invalid_file_extension():
-    with pytest.raises(ValueError, match="Only PDF files"):
+    with pytest.raises(
+        ValueError,
+        match="Only PDF, JPG, JPEG and PNG files",
+    ):
         extract_document_text(
             str(TEST_DATA_DIR / "synthetic_loan_test_expected_values.txt")
         )

@@ -18,6 +18,7 @@ class APIError(Exception):
 def request_api(
     method: str,
     endpoint: str,
+    timeout: int = REQUEST_TIMEOUT,
     **kwargs,
 ):
     url = f"{API_BASE_URL}{endpoint}"
@@ -26,7 +27,7 @@ def request_api(
         response = requests.request(
             method=method,
             url=url,
-            timeout=REQUEST_TIMEOUT,
+            timeout=timeout,
             **kwargs,
         )
 
@@ -45,7 +46,7 @@ def request_api(
 
     except requests.exceptions.Timeout:
         raise APIError(
-            "The backend request timed out."
+            f"The backend request timed out after {timeout} seconds."
         )
 
     except requests.exceptions.HTTPError as error:

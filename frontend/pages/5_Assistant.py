@@ -204,6 +204,7 @@ def ask_assistant(question, scope, application_id, document_id=None):
     return post(
         "/api/v1/assistant/ask",
         json=payload,
+        timeout=180,
     )
 
 

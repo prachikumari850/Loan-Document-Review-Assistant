@@ -4,6 +4,7 @@ import pymupdf
 
 from backend.app.modules.documents.ocr_engine import (
     extract_text_from_page,
+    extract_text_from_image,
 )
 
 
@@ -13,21 +14,31 @@ def extract_document_text(
     dpi: int = 200,
 ) -> dict:
     """
-    Extract text page by page.
+    Extract text from PDF, JPG, JPEG and PNG documents.
 
-    Use native extraction first.
-    Use OCR only when native extraction returns no text.
+    PDFs use native extraction first and OCR as a fallback.
+    Images use Tesseract OCR directly.
     """
 
     file_path = Path(pdf_path)
 
     if not file_path.exists():
         raise FileNotFoundError(
-            f"PDF file not found: {file_path}"
+            f"Document file not found: {file_path}"
         )
 
-    if file_path.suffix.lower() != ".pdf":
-        raise ValueError("Only PDF files are supported.")
+    extension = file_path.suffix.lower()
+
+    if extension in {".jpg", ".jpeg", ".png"}:
+        return extract_text_from_image(
+            image_path=str(file_path),
+            language=language,
+        )
+
+    if extension != ".pdf":
+        raise ValueError(
+            "Only PDF, JPG, JPEG and PNG files are supported."
+        )
 
     pages = []
 

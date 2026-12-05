@@ -134,3 +134,77 @@ def extract_text_from_pdf_with_ocr(
         "dpi": dpi,
         "pages": pages,
     }
+
+
+def extract_text_from_image(
+    image_path: str,
+    language: str = "eng",
+) -> dict:
+    """
+    Extract text from a JPG or PNG image using Tesseract OCR.
+    """
+
+    file_path = Path(image_path)
+
+    if not file_path.exists():
+        raise FileNotFoundError(
+            f"Image file not found: {file_path}"
+        )
+
+    if file_path.suffix.lower() not in {".jpg", ".jpeg", ".png"}:
+        raise ValueError(
+            "Only JPG, JPEG and PNG images are supported."
+        )
+
+    available_languages = pytesseract.get_languages(config="")
+    requested_languages = language.split("+")
+
+    missing_languages = [
+        lang for lang in requested_languages
+        if lang not in available_languages
+    ]
+
+    if missing_languages:
+        raise ValueError(
+            f"OCR language not installed: {missing_languages}"
+        )
+
+    try:
+        with Image.open(file_path) as image:
+            image.load()
+            image = image.convert("RGB")
+
+            extracted_text = pytesseract.image_to_string(
+                image,
+                lang=language,
+                config="--psm 3",
+            )
+
+    except pytesseract.TesseractNotFoundError as error:
+        raise RuntimeError(
+            "Tesseract OCR was not found. Check its installation path."
+        ) from error
+
+    except pytesseract.TesseractError as error:
+        raise RuntimeError(
+            f"Image OCR failed: {error}"
+        ) from error
+
+    except Exception as error:
+        raise ValueError(
+            "The uploaded image is invalid or cannot be read."
+        ) from error
+
+    return {
+        "file_name": file_path.name,
+        "total_pages": 1,
+        "pages_with_text": 1 if extracted_text.strip() else 0,
+        "pages": [
+            {
+                "page_number": 1,
+                "text": extracted_text.strip(),
+                "extraction_method": "ocr",
+                "has_text": bool(extracted_text.strip()),
+            }
+        ],
+    }

@@ -733,7 +733,8 @@ else:
                     try:
                         with st.spinner("Processing document..."):
                             result = post(
-                                f"/api/v1/documents/{document_id}/process"
+                                f"/api/v1/documents/{document_id}/process",
+                                timeout=300,
                             )
 
                         st.success("Document processed successfully.")

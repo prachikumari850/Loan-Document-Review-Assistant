@@ -19,7 +19,7 @@ from backend.app.integrations.ollama import (
     extract_payslip_fields,
     extract_identity_fields,
 )
-
+from decimal import Decimal, InvalidOperation
 
 def process_document(
     db: Session,
@@ -37,9 +37,11 @@ def process_document(
             f"Stored document file not found: {file_path}"
         )
 
-    if document.content_type != "application/pdf":
+    extension = file_path.suffix.lower()
+
+    if extension not in {".pdf", ".jpg", ".jpeg", ".png"}:
         raise ValueError(
-            "Text extraction currently supports PDF documents only."
+            "Only PDF, JPG, JPEG and PNG documents are supported."
         )
 
     try:
@@ -73,36 +75,132 @@ def process_document(
         extraction_method = None
         extraction_status = "completed"
 
-        if document_type == "payslip":
+        if not document_text:
+            structured_data = {
+                "message": "No readable text could be extracted. Manual review is required."
+            }
+            extraction_method = "ocr"
+            extraction_status = "review_required"
+        
+        elif document_type == "payslip":
             result = extract_payslip_fields(document_text)
 
             structured_data = result.model_dump(mode="json")
             extraction_method = "ollama"
 
-        elif document_type == "bank_statement":
-            result = parse_bank_statement(str(file_path))
-
-            structured_data = {
-                "extraction": result["extraction"].model_dump(
-                    mode="json"
-                ),
-                "reconciliation_issues": result[
-                    "reconciliation_issues"
-                ],
-                "total_transactions": result["total_transactions"],
-                "opening_balance": (
-                    str(result["opening_balance"])
-                    if result["opening_balance"] is not None
-                    else None
-                ),
-                "closing_balance": (
-                    str(result["closing_balance"])
-                    if result["closing_balance"] is not None
-                    else None
-                ),
+            salary_fields = {
+                "gross_salary": structured_data.get("gross_salary"),
+                "total_deductions": structured_data.get("total_deductions"),
+                "net_salary": structured_data.get("net_salary"),
             }
 
-            extraction_method = "pymupdf_parser"
+            reconciliation_issues = []
+
+            parsed_values = {}
+
+            for field, value in salary_fields.items():
+                if value is None:
+                    reconciliation_issues.append(
+                        f"{field.replace('_', ' ').title()} is missing."
+                    )
+                    continue
+
+                try:
+                    parsed_values[field] = Decimal(str(value))
+
+                except (InvalidOperation, ValueError):
+                    reconciliation_issues.append(
+                        f"{field.replace('_', ' ').title()} is invalid."
+                    )
+
+            expected_net_salary = None
+            salary_difference = None
+
+            if (
+                "gross_salary" in parsed_values
+                and "total_deductions" in parsed_values
+            ):
+                expected_net_salary = (
+                    parsed_values["gross_salary"]
+                    - parsed_values["total_deductions"]
+                )
+
+                if "net_salary" in parsed_values:
+                    salary_difference = (
+                        parsed_values["net_salary"] - expected_net_salary
+                    )
+
+                    if abs(salary_difference) > Decimal("0.01"):
+                        reconciliation_issues.append(
+                            "Net salary does not match gross salary minus total deductions."
+                        )
+
+            reconciliation_status = (
+                "failed"
+                if reconciliation_issues and len(parsed_values) == 3
+                else "incomplete"
+                if reconciliation_issues
+                else "passed"
+            )
+
+            structured_data["salary_reconciliation"] = {
+                "status": reconciliation_status,
+                "gross_salary": salary_fields["gross_salary"],
+                "total_deductions": salary_fields["total_deductions"],
+                "expected_net_salary": (
+                    str(expected_net_salary)
+                    if expected_net_salary is not None
+                    else None
+                ),
+                "extracted_net_salary": salary_fields["net_salary"],
+                "difference": (
+                    str(salary_difference)
+                    if salary_difference is not None
+                    else None
+                ),
+                "issues": reconciliation_issues,
+            }
+
+            if reconciliation_status != "passed":
+                extraction_status = "review_required"
+
+
+        elif document_type == "bank_statement":
+            if extension == ".pdf":
+                result = parse_bank_statement(str(file_path))
+
+                structured_data = {
+                    "extraction": result["extraction"].model_dump(
+                        mode="json"
+                    ),
+                    "reconciliation_issues": result[
+                        "reconciliation_issues"
+                    ],
+                    "total_transactions": result["total_transactions"],
+                    "opening_balance": (
+                        str(result["opening_balance"])
+                        if result["opening_balance"] is not None
+                        else None
+                    ),
+                    "closing_balance": (
+                        str(result["closing_balance"])
+                        if result["closing_balance"] is not None
+                        else None
+                    ),
+                }
+
+                extraction_method = "pymupdf_parser"
+
+            else:
+                structured_data = {
+                    "message": (
+                        "Text was extracted using OCR, but structured "
+                        "bank statement parsing currently supports PDF "
+                        "documents only. Manual review is required."
+                    )
+                }
+                extraction_method = "ocr"
+                extraction_status = "review_required"
 
         elif document_type in {
             "pan",
