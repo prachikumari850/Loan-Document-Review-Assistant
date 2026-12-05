@@ -9,15 +9,17 @@ from backend.app.models.document_structured_extraction import (
     DocumentStructuredExtraction,
 )
 from backend.app.modules.documents import processing_service
-
+from backend.app.models.review_case import ReviewCase
 
 class FakeQuery:
     def filter(self, *args, **kwargs):
         return self
 
+    def first(self):
+        return None
+
     def delete(self, **kwargs):
         return 0
-
 
 class FakeDB:
     def __init__(self, document):
@@ -142,3 +144,16 @@ def test_process_document_salary_reconciliation(
     assert saved_structured.extraction_status == (
         "completed" if expected_status == "passed" else "review_required"
     )
+
+    review_cases = [
+        obj
+        for obj in db.added_objects
+        if isinstance(obj, ReviewCase)
+    ]
+
+    if expected_document_status == "review_required":
+        assert len(review_cases) == 1
+        assert review_cases[0].document_id == document_id
+        assert review_cases[0].review_status == "pending"
+    else:
+        assert len(review_cases) == 0

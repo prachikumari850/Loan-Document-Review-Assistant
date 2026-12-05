@@ -23,6 +23,10 @@ class ReviewCase(Base):
             "verification_result_id",
             name="uq_review_case_verification_result",
         ),
+        UniqueConstraint(
+            "document_id",
+            name="uq_review_case_document",
+        ),
     )
 
     id: Mapped[uuid.UUID] = mapped_column(
@@ -31,13 +35,22 @@ class ReviewCase(Base):
         default=uuid.uuid4,
     )
 
-    verification_result_id: Mapped[uuid.UUID] = mapped_column(
+    verification_result_id: Mapped[uuid.UUID | None] = mapped_column(
         UUID(as_uuid=True),
         ForeignKey(
             "verification_results.id",
             ondelete="CASCADE",
         ),
-        nullable=False,
+        nullable=True,
+    )
+
+    document_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "documents.id",
+            ondelete="CASCADE",
+        ),
+        nullable=True,
     )
 
     assigned_reviewer: Mapped[str | None] = mapped_column(

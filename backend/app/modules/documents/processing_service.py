@@ -3,9 +3,9 @@ from pathlib import Path
 from uuid import UUID
 
 from sqlalchemy.orm import Session
-
 from backend.app.models.document import Document
 from backend.app.models.document_extraction import DocumentExtraction
+from backend.app.models.review_case import ReviewCase
 from backend.app.models.document_structured_extraction import (
     DocumentStructuredExtraction,
 )
@@ -237,6 +237,29 @@ def process_document(
             if extraction_status == "completed"
             else "review_required"
         )
+
+        if extraction_status == "review_required":
+            existing_review = (
+                db.query(ReviewCase)
+                .filter(
+                    ReviewCase.document_id == document.id
+                )
+                .first()
+            )
+
+            if existing_review is None:
+                review_case = ReviewCase(
+                    document_id=document.id,
+                    verification_result_id=None,
+                    review_status="pending",
+                    reviewer_comments=(
+                        "Document extraction requires manual review."
+                    ),
+                )
+
+                db.add(review_case)
+
+        db.commit()
 
         db.commit()
         db.refresh(document)

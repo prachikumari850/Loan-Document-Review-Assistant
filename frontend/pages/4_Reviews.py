@@ -40,6 +40,22 @@ def load_review_history(review_id):
         f"/api/v1/reviews/{review_id}/history"
     )
 
+def load_document(document_id):
+    return get(
+        f"/api/v1/documents/{document_id}"
+    )
+
+
+def load_document_extractions(document_id):
+    return get(
+        f"/api/v1/documents/{document_id}/extractions"
+    )
+
+
+def load_structured_extraction(document_id):
+    return get(
+        f"/api/v1/documents/{document_id}/structured-extraction"
+    )
 
 st.markdown(
     """
@@ -181,16 +197,42 @@ try:
                 with st.container(border=True):
                     col1, col2 = st.columns([4, 1])
 
+                    
                     with col1:
+                        review_type = review.get(
+                            "review_type",
+                            "salary_verification",
+                        )
+
                         st.markdown(
                             f"**Application:** "
                             f"{review.get('application_id', 'N/A')}"
                         )
 
+                        if review_type == "document_extraction":
+                            st.caption("Review Type: Document Extraction")
+
+                            st.write(
+                                f"**Document:** "
+                                f"{review.get('document_filename', 'N/A')}"
+                            )
+
+                            st.caption(
+                                f"Type: {review.get('document_type', 'N/A')} "
+                                f"| Document Status: "
+                                f"{review.get('document_status', 'N/A')}"
+                            )
+
+                        else:
+                            st.caption("Review Type: Salary Verification")
+
+                            st.caption(
+                                f"Verification: "
+                                f"{review.get('overall_status', 'N/A')}"
+                            )
+
                         st.caption(
-                            f"Verification: "
-                            f"{review.get('overall_status', 'N/A')} "
-                            f"| Review: "
+                            f"Review Status: "
                             f"{review.get('review_status', 'N/A')}"
                         )
 
@@ -203,6 +245,7 @@ try:
                             st.caption(
                                 f"Decision: {review['decision']}"
                             )
+
 
                     with col2:
                         if st.button(
@@ -249,128 +292,216 @@ try:
             "pending",
         )
 
+        
         st.divider()
 
-        st.markdown("### Verification Findings")
-
-        verification = load_verification(
-            verification_id
+        review_type = selected_review.get(
+            "review_type",
+            "salary_verification",
         )
 
-        result_data = parse_json_data(
-            verification.get("result_data", {})
-        )
+        if review_type == "document_extraction":
+            st.markdown("### Document Information")
 
-        if isinstance(result_data, dict):
-            extracted_data = result_data.get(
-                "extracted_data",
-                {},
+            document_id = selected_review.get("document_id")
+
+            document = load_document(document_id)
+
+            st.write(
+                f"**Filename:** {document.get('original_filename', 'N/A')}"
+            )
+            st.write(
+                f"**Document Type:** {document.get('document_type', 'N/A')}"
+            )
+            st.write(
+                f"**Document Status:** {document.get('status', 'N/A')}"
             )
 
-            verification_findings = result_data.get(
-                "verification",
-                {},
+            st.divider()
+
+            st.markdown("### Structured Extraction")
+
+            structured_extraction = load_structured_extraction(
+                document_id
             )
 
-            reconciliation_issues = result_data.get(
-                "bank_reconciliation_issues",
-                [],
+            if structured_extraction:
+                extracted_data = parse_json_data(
+                    structured_extraction.get("extracted_data", {})
+                )
+
+                st.write(
+                    f"**Extraction Status:** "
+                    f"{structured_extraction.get('extraction_status', 'N/A')}"
+                )
+
+                st.write(
+                    f"**Extraction Method:** "
+                    f"{structured_extraction.get('extraction_method', 'N/A')}"
+                )
+
+                if isinstance(extracted_data, dict):
+                    if extracted_data.get("salary_reconciliation"):
+                        st.markdown("#### Salary Reconciliation")
+                        st.json(extracted_data["salary_reconciliation"])
+
+                    st.markdown("#### Extracted Fields")
+                    st.json(extracted_data)
+                else:
+                    st.write(extracted_data)
+
+            else:
+                st.warning(
+                    "Structured extraction is not available for this document."
+                )
+
+            st.divider()
+
+            st.markdown("### Page-wise Extracted Text")
+
+            page_extractions = load_document_extractions(
+                document_id
             )
 
-            tab1, tab2, tab3, tab4 = st.tabs(
-                [
-                    "Payslip",
-                    "Bank Statement",
-                    "Identity",
-                    "Complete Result",
-                ]
-            )
+            if page_extractions:
+                for page in page_extractions:
+                    with st.expander(
+                        f"Page {page.get('page_number', 'N/A')}",
+                        expanded=False,
+                    ):
+                        st.caption(
+                            f"Extraction method: "
+                            f"{page.get('extraction_method', 'N/A')}"
+                        )
 
-            with tab1:
-                st.markdown("#### Payslip Information")
-
-                payslip_data = extracted_data.get(
-                    "payslip",
-                    {},
-                )
-
-                if payslip_data:
-                    st.json(payslip_data)
-                else:
-                    st.info("No payslip extraction data available.")
-
-                salary_check = verification_findings.get(
-                    "salary_calculation"
-                )
-
-                if salary_check:
-                    st.markdown("#### Salary Calculation Check")
-                    st.json(salary_check)
-
-            with tab2:
-                st.markdown("#### Bank Statement Information")
-
-                bank_data = extracted_data.get(
-                    "bank_statement",
-                    {},
-                )
-
-                if bank_data:
-                    st.json(bank_data)
-                else:
-                    st.info("No bank extraction data available.")
-
-                bank_check = verification_findings.get(
-                    "bank_salary_matching"
-                )
-
-                if bank_check:
-                    st.markdown("#### Bank Salary Matching")
-                    st.json(bank_check)
-
-                st.markdown("#### Reconciliation Issues")
-
-                if reconciliation_issues:
-                    st.warning(
-                        f"{len(reconciliation_issues)} issue(s) found."
-                    )
-                    st.json(reconciliation_issues)
-                else:
-                    st.success(
-                        "No reconciliation issues reported."
-                    )
-
-            with tab3:
-                st.markdown("#### Identity Information")
-
-                identity_data = extracted_data.get(
-                    "identity_document",
-                    {},
-                )
-
-                identity_check = verification_findings.get(
-                    "identity_name_matching"
-                )
-
-                if identity_data:
-                    st.json(identity_data)
-                else:
-                    st.info(
-                        "No identity document was included."
-                    )
-
-                if identity_check:
-                    st.markdown("#### Identity Name Matching")
-                    st.json(identity_check)
-
-            with tab4:
-                st.json(result_data)
+                        st.text(
+                            page.get("extracted_text", "")
+                        )
+            else:
+                st.info("No page-wise extraction text available.")
 
         else:
-            st.warning(
-                "Verification result is not available in the expected format."
+            st.markdown("### Verification Findings")
+
+            verification = load_verification(
+                verification_id
             )
-            st.write(result_data)
+
+            result_data = parse_json_data(
+                verification.get("result_data", {})
+            )
+
+            if isinstance(result_data, dict):
+                extracted_data = result_data.get(
+                    "extracted_data",
+                    {},
+                )
+
+                verification_findings = result_data.get(
+                    "verification",
+                    {},
+                )
+
+                reconciliation_issues = result_data.get(
+                    "bank_reconciliation_issues",
+                    [],
+                )
+
+                tab1, tab2, tab3, tab4 = st.tabs(
+                    [
+                        "Payslip",
+                        "Bank Statement",
+                        "Identity",
+                        "Complete Result",
+                    ]
+                )
+
+                with tab1:
+                    st.markdown("#### Payslip Information")
+
+                    payslip_data = extracted_data.get(
+                        "payslip",
+                        {},
+                    )
+
+                    if payslip_data:
+                        st.json(payslip_data)
+                    else:
+                        st.info("No payslip extraction data available.")
+
+                    salary_check = verification_findings.get(
+                        "salary_calculation"
+                    )
+
+                    if salary_check:
+                        st.markdown("#### Salary Calculation Check")
+                        st.json(salary_check)
+
+                with tab2:
+                    st.markdown("#### Bank Statement Information")
+
+                    bank_data = extracted_data.get(
+                        "bank_statement",
+                        {},
+                    )
+
+                    if bank_data:
+                        st.json(bank_data)
+                    else:
+                        st.info("No bank extraction data available.")
+
+                    bank_check = verification_findings.get(
+                        "bank_salary_matching"
+                    )
+
+                    if bank_check:
+                        st.markdown("#### Bank Salary Matching")
+                        st.json(bank_check)
+
+                    st.markdown("#### Reconciliation Issues")
+
+                    if reconciliation_issues:
+                        st.warning(
+                            f"{len(reconciliation_issues)} issue(s) found."
+                        )
+                        st.json(reconciliation_issues)
+                    else:
+                        st.success(
+                            "No reconciliation issues reported."
+                        )
+
+                with tab3:
+                    st.markdown("#### Identity Information")
+
+                    identity_data = extracted_data.get(
+                        "identity_document",
+                        {},
+                    )
+
+                    identity_check = verification_findings.get(
+                        "identity_name_matching"
+                    )
+
+                    if identity_data:
+                        st.json(identity_data)
+                    else:
+                        st.info(
+                            "No identity document was included."
+                        )
+
+                    if identity_check:
+                        st.markdown("#### Identity Name Matching")
+                        st.json(identity_check)
+
+                with tab4:
+                    st.json(result_data)
+
+            else:
+                st.warning(
+                    "Verification result is not available in the expected format."
+                )
+                st.write(result_data)
+
 
         st.divider()
 

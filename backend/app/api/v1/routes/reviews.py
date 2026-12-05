@@ -10,6 +10,11 @@ from pydantic import BaseModel, ConfigDict
 from sqlalchemy.exc import IntegrityError, SQLAlchemyError
 from typing import Literal
 from backend.app.models.review_history import ReviewHistory
+from backend.app.models.document import Document
+from backend.app.models.document_structured_extraction import (
+    DocumentStructuredExtraction,
+)
+from backend.app.models.application import Application
 
 router = APIRouter(
     prefix="/reviews",
@@ -51,30 +56,64 @@ def get_all_reviews(
     db: Session = Depends(get_db),
 ):
     records = (
-        db.query(ReviewCase, VerificationResult)
-        .join(
-            VerificationResult,
-            ReviewCase.verification_result_id == VerificationResult.id,
-        )
+        db.query(ReviewCase)
         .order_by(ReviewCase.created_at.desc())
         .all()
     )
 
-    reviews = [
-        {
-            "review_case_id": str(review.id),
-            "verification_id": str(verification.id),
-            "application_id": str(verification.application_id),
-            "overall_status": verification.overall_status,
-            "assigned_reviewer": review.assigned_reviewer,
-            "review_status": review.review_status,
-            "decision": review.decision,
-            "reviewer_comments": review.reviewer_comments,
-            "created_at": review.created_at,
-            "updated_at": review.updated_at,
-        }
-        for review, verification in records
-    ]
+    reviews = []
+
+    for review in records:
+        if review.verification_result_id:
+            verification = db.get(
+                VerificationResult,
+                review.verification_result_id,
+            )
+
+            if not verification:
+                continue
+
+            reviews.append({
+                "review_case_id": str(review.id),
+                "review_type": "salary_verification",
+                "verification_id": str(verification.id),
+                "document_id": None,
+                "application_id": str(verification.application_id),
+                "overall_status": verification.overall_status,
+                "assigned_reviewer": review.assigned_reviewer,
+                "review_status": review.review_status,
+                "decision": review.decision,
+                "reviewer_comments": review.reviewer_comments,
+                "created_at": review.created_at,
+                "updated_at": review.updated_at,
+            })
+
+        elif review.document_id:
+            document = db.get(
+                Document,
+                review.document_id,
+            )
+
+            if not document:
+                continue
+
+            reviews.append({
+                "review_case_id": str(review.id),
+                "review_type": "document_extraction",
+                "verification_id": None,
+                "document_id": str(document.id),
+                "application_id": str(document.application_id),
+                "document_type": document.document_type,
+                "document_filename": document.original_filename,
+                "document_status": document.status,
+                "overall_status": None,
+                "assigned_reviewer": review.assigned_reviewer,
+                "review_status": review.review_status,
+                "decision": review.decision,
+                "reviewer_comments": review.reviewer_comments,
+                "created_at": review.created_at,
+                "updated_at": review.updated_at,
+            })
 
     return {
         "total_reviews": len(reviews),
@@ -87,31 +126,65 @@ def get_pending_reviews(
     db: Session = Depends(get_db),
 ):
     records = (
-        db.query(ReviewCase, VerificationResult)
-        .join(
-            VerificationResult,
-            ReviewCase.verification_result_id == VerificationResult.id,
-        )
+        db.query(ReviewCase)
         .filter(ReviewCase.review_status == "pending")
         .order_by(ReviewCase.created_at.desc())
         .all()
     )
 
-    return {
-        "total_pending": len(records),
-        "reviews": [
-            {
+    reviews = []
+
+    for review in records:
+        if review.verification_result_id:
+            verification = db.get(
+                VerificationResult,
+                review.verification_result_id,
+            )
+
+            if not verification:
+                continue
+
+            reviews.append({
                 "review_case_id": str(review.id),
+                "review_type": "salary_verification",
                 "verification_id": str(verification.id),
+                "document_id": None,
                 "application_id": str(verification.application_id),
                 "overall_status": verification.overall_status,
                 "assigned_reviewer": review.assigned_reviewer,
                 "review_status": review.review_status,
                 "decision": review.decision,
                 "created_at": review.created_at,
-            }
-            for review, verification in records
-        ],
+            })
+
+        elif review.document_id:
+            document = db.get(
+                Document,
+                review.document_id,
+            )
+
+            if not document:
+                continue
+
+            reviews.append({
+                "review_case_id": str(review.id),
+                "review_type": "document_extraction",
+                "verification_id": None,
+                "document_id": str(document.id),
+                "application_id": str(document.application_id),
+                "document_type": document.document_type,
+                "document_filename": document.original_filename,
+                "document_status": document.status,
+                "overall_status": None,
+                "assigned_reviewer": review.assigned_reviewer,
+                "review_status": review.review_status,
+                "decision": review.decision,
+                "created_at": review.created_at,
+            })
+
+    return {
+        "total_pending": len(reviews),
+        "reviews": reviews,
     }
 
 
