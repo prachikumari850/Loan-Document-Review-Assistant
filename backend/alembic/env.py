@@ -1,9 +1,12 @@
 from logging.config import fileConfig
 
 from alembic import context
+from sqlalchemy import create_engine
+from sqlalchemy.engine import URL
 
 from backend.app.db.base import Base
 from backend.app.db.session import engine
+from backend.app.core.config import settings
 from backend.app import models
 
 
@@ -15,19 +18,31 @@ if config.config_file_name is not None:
 
 target_metadata = Base.metadata
 
-database_url = engine.url.render_as_string(
-    hide_password=False
-)
+x_args = context.get_x_argument(as_dictionary=True)
+target_database = x_args.get("database")
 
-config.set_main_option(
-    "sqlalchemy.url",
-    database_url.replace("%", "%%"),
-)
+if target_database:
+    migration_url = URL.create(
+        drivername="postgresql+psycopg",
+        username=settings.postgres_user,
+        password=settings.postgres_password,
+        host="localhost",
+        port=5432,
+        database=target_database,
+    )
+
+    migration_engine = create_engine(
+        migration_url,
+        pool_pre_ping=True,
+    )
+else:
+    migration_engine = engine
 
 
 def run_migrations_offline() -> None:
-
-    url = config.get_main_option("sqlalchemy.url")
+    url = migration_engine.url.render_as_string(
+        hide_password=False
+    )
 
     context.configure(
         url=url,
@@ -42,9 +57,7 @@ def run_migrations_offline() -> None:
 
 
 def run_migrations_online() -> None:
-
-    with engine.connect() as connection:
-
+    with migration_engine.connect() as connection:
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
