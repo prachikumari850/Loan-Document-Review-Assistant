@@ -3,6 +3,8 @@ from unittest.mock import Mock, patch
 from types import SimpleNamespace
 
 import pytest
+import json
+import httpx
 
 from backend.app.modules.rag.answer import (
     build_salary_matching_answer,
@@ -498,3 +500,226 @@ def test_general_question_does_not_apply_document_filter():
     question = "Summarize the available application information."
 
     assert get_retrieval_document_types(question) is None
+
+
+def test_ollama_connection_error():
+    document_id = uuid4()
+
+    fake_chunk = {
+        "document_id": document_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Net salary is INR 58500.",
+        "similarity_score": 0.85,
+    }
+
+    request = httpx.Request(
+        "POST",
+        "http://localhost:11434/api/generate",
+    )
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.httpx.post",
+            side_effect=httpx.ConnectError(
+                "Connection failed",
+                request=request,
+            ),
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Cannot connect to Ollama",
+        ):
+            generate_rag_answer(
+                db=Mock(),
+                question="Summarize this payslip.",
+                document_id=document_id,
+            )
+
+
+def test_ollama_timeout_error():
+    document_id = uuid4()
+
+    fake_chunk = {
+        "document_id": document_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Net salary is INR 58500.",
+        "similarity_score": 0.85,
+    }
+
+    request = httpx.Request(
+        "POST",
+        "http://localhost:11434/api/generate",
+    )
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.httpx.post",
+            side_effect=httpx.ReadTimeout(
+                "Request timed out",
+                request=request,
+            ),
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Ollama answer generation timed out",
+        ):
+            generate_rag_answer(
+                db=Mock(),
+                question="Summarize this payslip.",
+                document_id=document_id,
+            )
+
+
+def test_ollama_http_error():
+    document_id = uuid4()
+
+    fake_chunk = {
+        "document_id": document_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Net salary is INR 58500.",
+        "similarity_score": 0.85,
+    }
+
+    request = httpx.Request(
+        "POST",
+        "http://localhost:11434/api/generate",
+    )
+
+    response = httpx.Response(
+        500,
+        request=request,
+    )
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.httpx.post",
+            side_effect=httpx.HTTPStatusError(
+                "Server error",
+                request=request,
+                response=response,
+            ),
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Ollama returned HTTP error: 500",
+        ):
+            generate_rag_answer(
+                db=Mock(),
+                question="Summarize this payslip.",
+                document_id=document_id,
+            )
+
+
+def test_ollama_invalid_json_response():
+    document_id = uuid4()
+
+    fake_chunk = {
+        "document_id": document_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Net salary is INR 58500.",
+        "similarity_score": 0.85,
+    }
+
+    fake_response = Mock()
+
+    fake_response.raise_for_status.return_value = None
+
+    fake_response.json.side_effect = json.JSONDecodeError(
+        "Invalid JSON",
+        "",
+        0,
+    )
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.httpx.post",
+            return_value=fake_response,
+        ),
+    ):
+        with pytest.raises(
+            RuntimeError,
+            match="Ollama returned an invalid JSON response",
+        ):
+            generate_rag_answer(
+                db=Mock(),
+                question="Summarize this payslip.",
+                document_id=document_id,
+            )
+
+
+def test_ollama_empty_answer_raises_value_error():
+    document_id = uuid4()
+
+    fake_chunk = {
+        "document_id": document_id,
+        "document_type": "payslip",
+        "original_filename": "payslip.pdf",
+        "chunk_id": uuid4(),
+        "chunk_index": 0,
+        "page_number": 1,
+        "content": "Net salary is INR 58500.",
+        "similarity_score": 0.85,
+    }
+
+    fake_response = Mock()
+
+    fake_response.raise_for_status.return_value = None
+
+    fake_response.json.return_value = {
+        "response": "   "
+    }
+
+    with (
+        patch(
+            "backend.app.modules.rag.answer.retrieve_relevant_chunks",
+            return_value=[fake_chunk],
+        ),
+        patch(
+            "backend.app.modules.rag.answer.httpx.post",
+            return_value=fake_response,
+        ),
+    ):
+        with pytest.raises(
+            ValueError,
+            match="Ollama returned an empty answer",
+        ):
+            generate_rag_answer(
+                db=Mock(),
+                question="Summarize this payslip.",
+                document_id=document_id,
+            )
