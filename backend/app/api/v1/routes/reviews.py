@@ -228,6 +228,40 @@ def get_pending_reviews(
     }
 
 
+@router.get("/assigned")
+def get_assigned_reviews(
+    db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
+):
+    if current_user.role != "reviewer":
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Only reviewers can access their assigned reviews.",
+        )
+
+    records = (
+        db.query(ReviewCase)
+        .filter(
+            ReviewCase.assigned_reviewer_id == current_user.id
+        )
+        .order_by(ReviewCase.created_at.desc())
+        .all()
+    )
+
+    reviews = []
+
+    for review in records:
+        response = build_review_response(review, db)
+
+        if response:
+            reviews.append(response)
+
+    return {
+        "total_reviews": len(reviews),
+        "reviews": reviews,
+    }
+
+
 @router.post(
     "/test-create",
     status_code=status.HTTP_201_CREATED,

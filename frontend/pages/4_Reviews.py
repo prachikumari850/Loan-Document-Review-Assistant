@@ -26,10 +26,9 @@ def parse_json_data(value):
 
     return value
 
-
 def load_all_reviews(current_role):
     if current_role == "reviewer":
-        response = get("/api/v1/reviews/pending")
+        response = get("/api/v1/reviews/assigned")
     else:
         response = get("/api/v1/reviews/")
 
@@ -37,7 +36,6 @@ def load_all_reviews(current_role):
         raise ValueError("Unexpected reviews response.")
 
     return response.get("reviews", [])
-
 
 def load_verification(verification_id):
     return get(
@@ -517,194 +515,6 @@ try:
                 )
                 st.write(result_data)
 
-
-        st.divider()
-
-    if current_role in ["admin", "credit_officer"]:
-        st.divider()
-
-    st.markdown("### Reviewer Assignment")
-
-    if selected_review and selected_review.get("review_status") != "completed":
-        try:
-            reviewers_response = get("/api/v1/users/reviewers")
-
-            if isinstance(reviewers_response, dict):
-                reviewers = reviewers_response.get(
-                    "reviewers",
-                    reviewers_response.get("users", []),
-                )
-            else:
-                reviewers = reviewers_response
-
-            reviewer_options = {
-                f"{reviewer['full_name']} ({reviewer['email']})":
-                    reviewer["id"]
-                for reviewer in reviewers
-            }
-
-            if not reviewer_options:
-                st.warning("No active reviewers are available.")
-
-            else:
-                reviewer_labels = list(reviewer_options.keys())
-
-                assigned_reviewer_id = selected_review.get(
-                    "assigned_reviewer_id"
-                )
-
-                current_index = 0
-
-                for index, label in enumerate(reviewer_labels):
-                    if reviewer_options[label] == assigned_reviewer_id:
-                        current_index = index
-                        break
-
-                with st.form("assignment_form"):
-                    selected_reviewer = st.selectbox(
-                        "Select Reviewer",
-                        reviewer_labels,
-                        index=current_index,
-                    )
-
-                    assign_clicked = st.form_submit_button(
-                        "Assign Reviewer",
-                        use_container_width=True,
-                    )
-
-                if assign_clicked:
-                    reviewer_id = reviewer_options[selected_reviewer]
-
-                    response = patch(
-                        f"/api/v1/reviews/{review_id}/assign",
-                        json={
-                            "assigned_reviewer_id": reviewer_id
-                        },
-                    )
-
-                    st.success(
-                        response.get(
-                            "message",
-                            "Reviewer assigned successfully.",
-                        )
-                    )
-
-                    st.rerun()
-
-        except APIError as error:
-            st.error(str(error))
-
-        if current_role == "reviewer":
-            st.markdown("### Review Actions")
-
-        if selected_review and selected_review.get("review_status") != "completed":
-
-            if review_status == "pending":
-                if st.button(
-                    "Start Review",
-                    use_container_width=True,
-                ):
-
-                    st.session_state.show_start_review_form = True
-
-                if st.session_state.get(
-                    "show_start_review_form",
-                    False,
-                ):
-                    with st.form("start_review_form"):
-
-                        start_comments = st.text_area(
-                            "Review notes (optional)",
-                        )
-
-                        start_clicked = st.form_submit_button(
-                            "Confirm Start Review",
-                            use_container_width=True,
-                        )
-
-                    if start_clicked:
-                        response = patch(
-                            f"/api/v1/reviews/{review_id}/status",
-                            json={
-                                "review_status": "in_review",
-                                "comments": start_comments.strip() or None,
-                            },
-                        )
-
-                        selected_review["review_status"] = "in_review"
-                        st.session_state.selected_review = selected_review
-                        st.session_state.show_start_review_form = False
-
-                        st.success(
-                            response.get(
-                                "message",
-                                "Review started successfully.",
-                            )
-                        )
-
-                        st.rerun()
-
-            elif review_status == "in_review":
-
-                with st.form("decision_form"):
-                    st.markdown("#### Submit Review Decision")
-
-                    decision = st.selectbox(
-                        "Decision",
-                        [
-                            "approved",
-                            "rejected",
-                            "needs_more_information",
-                        ],
-                        format_func=lambda value: {
-                            "approved": "Approve",
-                            "rejected": "Reject",
-                            "needs_more_information": "Needs More Information",
-                        }[value],
-                    )
-
-                    decision_comments = st.text_area(
-                        "Comments / Reason for decision",
-                    )
-
-                    decision_clicked = st.form_submit_button(
-                        "Submit Decision",
-                        use_container_width=True,
-                    )
-
-                if decision_clicked:
-                    if not decision_comments.strip():
-                        st.error("Decision comments are required.")
-                    else:
-                        response = post(
-                            f"/api/v1/reviews/{review_id}/decision",
-                            json={
-                                "decision": decision,
-                                "comments": decision_comments.strip(),
-                            },
-                        )
-
-                        selected_review["review_status"] = "completed"
-                        selected_review["decision"] = decision
-
-                        st.session_state.selected_review = selected_review
-
-                        st.success(
-                            response.get(
-                                "message",
-                                "Decision submitted successfully.",
-                            )
-                        )
-
-                        st.rerun()
-
-        else:
-            st.success(
-                f"Review completed. Decision: "
-                f"{selected_review.get('decision', 'N/A')}"
-            )
-
-        
         st.divider()
 
         if current_role in ["admin", "credit_officer"]:
