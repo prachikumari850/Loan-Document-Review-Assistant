@@ -1,3 +1,4 @@
+import streamlit as st
 import os
 
 import requests
@@ -24,10 +25,18 @@ def request_api(
     url = f"{API_BASE_URL}{endpoint}"
 
     try:
+        headers = kwargs.pop("headers", {}).copy()
+
+        access_token = st.session_state.get("access_token")
+
+        if access_token:
+            headers["Authorization"] = f"Bearer {access_token}"
+
         response = requests.request(
             method=method,
             url=url,
             timeout=timeout,
+            headers=headers,
             **kwargs,
         )
 

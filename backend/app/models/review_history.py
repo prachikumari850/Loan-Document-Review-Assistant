@@ -38,6 +38,16 @@ class ReviewHistory(Base):
         nullable=False,
     )
 
+    actor_user_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+    )
+
     action_type: Mapped[str] = mapped_column(
         String(50),
         nullable=False,

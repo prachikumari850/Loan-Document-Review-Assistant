@@ -17,6 +17,9 @@ st.set_page_config(
     layout="wide",
 )
 
+from frontend.services.auth import require_auth
+
+require_auth()
 
 st.markdown(
     """

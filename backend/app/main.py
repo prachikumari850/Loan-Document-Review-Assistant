@@ -9,6 +9,8 @@ from backend.app.api.v1.routes import documents
 from backend.app.api.v1.routes import verification
 from backend.app.api.v1.routes import reviews
 from backend.app.api.v1.routes import assistant
+from backend.app.api.v1.routes import auth
+from backend.app.api.v1.routes import users
 
 app = FastAPI(
     title="Loan Document Review Assistant",
@@ -27,6 +29,8 @@ app.include_router(
 )
 app.include_router(reviews.router, prefix="/api/v1")
 app.include_router(assistant.router, prefix="/api/v1")
+app.include_router(auth.router, prefix="/api/v1")
+app.include_router(users.router, prefix="/api/v1")
 
 @app.get("/")
 def root():

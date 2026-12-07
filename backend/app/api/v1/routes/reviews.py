@@ -1,43 +1,48 @@
 from uuid import UUID
+from typing import Literal
 
-from fastapi import APIRouter, Depends , HTTPException, status
+from fastapi import APIRouter, Depends, HTTPException, status
+from pydantic import BaseModel, ConfigDict
 from sqlalchemy.orm import Session
+from sqlalchemy.exc import SQLAlchemyError
 
 from backend.app.db.session import get_db
 from backend.app.models.review_case import ReviewCase
-from backend.app.models.verification_result import VerificationResult
-from pydantic import BaseModel, ConfigDict
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from typing import Literal
 from backend.app.models.review_history import ReviewHistory
+from backend.app.models.verification_result import VerificationResult
 from backend.app.models.document import Document
-from backend.app.models.document_structured_extraction import (
-    DocumentStructuredExtraction,
+from backend.app.models.user import User
+
+from backend.app.core.dependencies import (
+    get_current_user,
+    require_roles,
 )
-from backend.app.models.application import Application
+
 
 router = APIRouter(
     prefix="/reviews",
     tags=["Credit Officer Reviews"],
 )
 
+
 class ReviewCaseCreate(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     verification_result_id: UUID
 
+
 class ReviewerAssignmentRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    assigned_reviewer: str
-    actor_name: str
+    assigned_reviewer_id: UUID
+
 
 class ReviewStatusUpdateRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
-    review_status: Literal["pending", "in_review", "completed"]
-    actor_name: str
+    review_status: Literal["pending", "in_review"]
     comments: str | None = None
+
 
 class ReviewDecisionRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
@@ -47,13 +52,117 @@ class ReviewDecisionRequest(BaseModel):
         "rejected",
         "needs_more_information",
     ]
-    actor_name: str
     comments: str
+
+
+def get_reviewer_name(
+    review_case: ReviewCase,
+    db: Session,
+) -> str | None:
+    if review_case.assigned_reviewer_id:
+        reviewer = db.get(User, review_case.assigned_reviewer_id)
+
+        if reviewer:
+            return reviewer.full_name
+
+    return review_case.assigned_reviewer
+
+
+def ensure_assigned_reviewer(
+    review_case: ReviewCase,
+    current_user: User,
+):
+    if (
+        current_user.role != "reviewer"
+        or review_case.assigned_reviewer_id != current_user.id
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You can only access review cases assigned to you.",
+        )
+
+
+def ensure_review_access(
+    review_case: ReviewCase,
+    current_user: User,
+):
+    if current_user.role in ("admin", "credit_officer"):
+        return
+
+    ensure_assigned_reviewer(review_case, current_user)
+
+
+def build_review_response(
+    review: ReviewCase,
+    db: Session,
+    include_updated_at: bool = False,
+):
+    assigned_reviewer = get_reviewer_name(review, db)
+
+    if review.verification_result_id:
+        verification = db.get(
+            VerificationResult,
+            review.verification_result_id,
+        )
+
+        if not verification:
+            return None
+
+        response = {
+            "review_case_id": str(review.id),
+            "review_type": "salary_verification",
+            "verification_id": str(verification.id),
+            "document_id": None,
+            "application_id": str(verification.application_id),
+            "overall_status": verification.overall_status,
+            "assigned_reviewer": assigned_reviewer,
+            "review_status": review.review_status,
+            "decision": review.decision,
+            "reviewer_comments": review.reviewer_comments,
+            "created_at": review.created_at,
+        }
+
+    elif review.document_id:
+        document = db.get(
+            Document,
+            review.document_id,
+        )
+
+        if not document:
+            return None
+
+        response = {
+            "review_case_id": str(review.id),
+            "review_type": "document_extraction",
+            "verification_id": None,
+            "document_id": str(document.id),
+            "application_id": str(document.application_id),
+            "document_type": document.document_type,
+            "document_filename": document.original_filename,
+            "document_status": document.status,
+            "overall_status": None,
+            "assigned_reviewer": assigned_reviewer,
+            "review_status": review.review_status,
+            "decision": review.decision,
+            "reviewer_comments": review.reviewer_comments,
+            "created_at": review.created_at,
+        }
+
+    else:
+        return None
+
+    if include_updated_at:
+        response["updated_at"] = review.updated_at
+
+    return response
 
 
 @router.get("/")
 def get_all_reviews(
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "credit_officer")
+    ),
 ):
     records = (
         db.query(ReviewCase)
@@ -64,56 +173,14 @@ def get_all_reviews(
     reviews = []
 
     for review in records:
-        if review.verification_result_id:
-            verification = db.get(
-                VerificationResult,
-                review.verification_result_id,
-            )
+        response = build_review_response(
+            review,
+            db,
+            include_updated_at=True,
+        )
 
-            if not verification:
-                continue
-
-            reviews.append({
-                "review_case_id": str(review.id),
-                "review_type": "salary_verification",
-                "verification_id": str(verification.id),
-                "document_id": None,
-                "application_id": str(verification.application_id),
-                "overall_status": verification.overall_status,
-                "assigned_reviewer": review.assigned_reviewer,
-                "review_status": review.review_status,
-                "decision": review.decision,
-                "reviewer_comments": review.reviewer_comments,
-                "created_at": review.created_at,
-                "updated_at": review.updated_at,
-            })
-
-        elif review.document_id:
-            document = db.get(
-                Document,
-                review.document_id,
-            )
-
-            if not document:
-                continue
-
-            reviews.append({
-                "review_case_id": str(review.id),
-                "review_type": "document_extraction",
-                "verification_id": None,
-                "document_id": str(document.id),
-                "application_id": str(document.application_id),
-                "document_type": document.document_type,
-                "document_filename": document.original_filename,
-                "document_status": document.status,
-                "overall_status": None,
-                "assigned_reviewer": review.assigned_reviewer,
-                "review_status": review.review_status,
-                "decision": review.decision,
-                "reviewer_comments": review.reviewer_comments,
-                "created_at": review.created_at,
-                "updated_at": review.updated_at,
-            })
+        if response:
+            reviews.append(response)
 
     return {
         "total_reviews": len(reviews),
@@ -124,10 +191,25 @@ def get_all_reviews(
 @router.get("/pending")
 def get_pending_reviews(
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
+    query = db.query(ReviewCase).filter(
+        ReviewCase.review_status == "pending"
+    )
+
+    if current_user.role == "reviewer":
+        query = query.filter(
+            ReviewCase.assigned_reviewer_id == current_user.id
+        )
+
+    elif current_user.role not in ("admin", "credit_officer"):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to view pending reviews.",
+        )
+
     records = (
-        db.query(ReviewCase)
-        .filter(ReviewCase.review_status == "pending")
+        query
         .order_by(ReviewCase.created_at.desc())
         .all()
     )
@@ -135,52 +217,10 @@ def get_pending_reviews(
     reviews = []
 
     for review in records:
-        if review.verification_result_id:
-            verification = db.get(
-                VerificationResult,
-                review.verification_result_id,
-            )
+        response = build_review_response(review, db)
 
-            if not verification:
-                continue
-
-            reviews.append({
-                "review_case_id": str(review.id),
-                "review_type": "salary_verification",
-                "verification_id": str(verification.id),
-                "document_id": None,
-                "application_id": str(verification.application_id),
-                "overall_status": verification.overall_status,
-                "assigned_reviewer": review.assigned_reviewer,
-                "review_status": review.review_status,
-                "decision": review.decision,
-                "created_at": review.created_at,
-            })
-
-        elif review.document_id:
-            document = db.get(
-                Document,
-                review.document_id,
-            )
-
-            if not document:
-                continue
-
-            reviews.append({
-                "review_case_id": str(review.id),
-                "review_type": "document_extraction",
-                "verification_id": None,
-                "document_id": str(document.id),
-                "application_id": str(document.application_id),
-                "document_type": document.document_type,
-                "document_filename": document.original_filename,
-                "document_status": document.status,
-                "overall_status": None,
-                "assigned_reviewer": review.assigned_reviewer,
-                "review_status": review.review_status,
-                "decision": review.decision,
-                "created_at": review.created_at,
-            })
+        if response:
+            reviews.append(response)
 
     return {
         "total_pending": len(reviews),
@@ -188,10 +228,16 @@ def get_pending_reviews(
     }
 
 
-@router.post("/test-create", status_code=status.HTTP_201_CREATED)
+@router.post(
+    "/test-create",
+    status_code=status.HTTP_201_CREATED,
+)
 def create_test_review_case(
     payload: ReviewCaseCreate,
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "credit_officer")
+    ),
 ):
     verification = db.get(
         VerificationResult,
@@ -243,11 +289,15 @@ def create_test_review_case(
             detail="Could not create review case.",
         )
 
+
 @router.patch("/{review_id}/assign")
 def assign_reviewer(
     review_id: UUID,
     payload: ReviewerAssignmentRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "credit_officer")
+    ),
 ):
     review_case = db.get(ReviewCase, review_id)
 
@@ -263,32 +313,49 @@ def assign_reviewer(
             detail="Cannot assign a completed review case.",
         )
 
-    reviewer_name = payload.assigned_reviewer.strip()
-    actor_name = payload.actor_name.strip()
+    reviewer = db.get(
+        User,
+        payload.assigned_reviewer_id,
+    )
 
-    if not reviewer_name or not actor_name:
+    if (
+        reviewer is None
+        or reviewer.role != "reviewer"
+        or not reviewer.is_active
+    ):
         raise HTTPException(
             status_code=400,
-            detail="Reviewer name and actor name cannot be empty.",
+            detail="Selected reviewer does not exist or is inactive.",
         )
 
-    previous_reviewer = review_case.assigned_reviewer
-
-    if previous_reviewer == reviewer_name:
+    if review_case.assigned_reviewer_id == reviewer.id:
         raise HTTPException(
             status_code=400,
             detail="This reviewer is already assigned.",
         )
 
+    previous_reviewer = review_case.assigned_reviewer
+
+    if review_case.assigned_reviewer_id:
+        previous_user = db.get(
+            User,
+            review_case.assigned_reviewer_id,
+        )
+
+        if previous_user:
+            previous_reviewer = previous_user.full_name
+
     try:
-        review_case.assigned_reviewer = reviewer_name
+        review_case.assigned_reviewer_id = reviewer.id
+        review_case.assigned_reviewer = reviewer.full_name
 
         history = ReviewHistory(
             review_case_id=review_case.id,
-            actor_name=actor_name,
+            actor_name=current_user.full_name,
+            actor_user_id=current_user.id,
             action_type="reviewer_assigned",
             previous_value=previous_reviewer,
-            new_value=reviewer_name,
+            new_value=reviewer.full_name,
             comments="Reviewer assignment updated.",
         )
 
@@ -300,7 +367,8 @@ def assign_reviewer(
             "message": "Reviewer assigned successfully.",
             "review_case_id": str(review_case.id),
             "previous_reviewer": previous_reviewer,
-            "assigned_reviewer": review_case.assigned_reviewer,
+            "assigned_reviewer": reviewer.full_name,
+            "assigned_reviewer_id": str(reviewer.id),
             "review_status": review_case.review_status,
         }
 
@@ -311,11 +379,15 @@ def assign_reviewer(
             detail="Could not assign reviewer.",
         )
 
+
 @router.patch("/{review_id}/status")
 def update_review_status(
     review_id: UUID,
     payload: ReviewStatusUpdateRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("reviewer")
+    ),
 ):
     review_case = db.get(ReviewCase, review_id)
 
@@ -325,13 +397,7 @@ def update_review_status(
             detail="Review case not found.",
         )
 
-    actor_name = payload.actor_name.strip()
-
-    if not actor_name:
-        raise HTTPException(
-            status_code=400,
-            detail="Actor name cannot be empty.",
-        )
+    ensure_assigned_reviewer(review_case, current_user)
 
     if review_case.review_status == "completed":
         raise HTTPException(
@@ -353,7 +419,8 @@ def update_review_status(
 
         history = ReviewHistory(
             review_case_id=review_case.id,
-            actor_name=actor_name,
+            actor_name=current_user.full_name,
+            actor_user_id=current_user.id,
             action_type="status_updated",
             previous_value=previous_status,
             new_value=new_status,
@@ -378,11 +445,15 @@ def update_review_status(
             detail="Could not update review status.",
         )
 
+
 @router.post("/{review_id}/decision")
 def submit_review_decision(
     review_id: UUID,
     payload: ReviewDecisionRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("reviewer")
+    ),
 ):
     review_case = db.get(ReviewCase, review_id)
 
@@ -392,25 +463,20 @@ def submit_review_decision(
             detail="Review case not found.",
         )
 
+    ensure_assigned_reviewer(review_case, current_user)
+
     if review_case.review_status != "in_review":
         raise HTTPException(
             status_code=400,
             detail="Review case must be in_review before submitting a decision.",
         )
 
-    actor_name = payload.actor_name.strip()
     comments = payload.comments.strip()
 
-    if not actor_name or not comments:
+    if not comments:
         raise HTTPException(
             status_code=400,
-            detail="Actor name and comments cannot be empty.",
-        )
-
-    if not review_case.assigned_reviewer:
-        raise HTTPException(
-            status_code=400,
-            detail="Assign a reviewer before submitting a decision.",
+            detail="Comments cannot be empty.",
         )
 
     try:
@@ -420,7 +486,8 @@ def submit_review_decision(
 
         history = ReviewHistory(
             review_case_id=review_case.id,
-            actor_name=actor_name,
+            actor_name=current_user.full_name,
+            actor_user_id=current_user.id,
             action_type="decision_submitted",
             previous_value="in_review",
             new_value=payload.decision,
@@ -446,10 +513,12 @@ def submit_review_decision(
             detail="Could not submit review decision.",
         )
 
+
 @router.get("/{review_id}/history")
 def get_review_history(
     review_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     review_case = db.get(ReviewCase, review_id)
 
@@ -458,6 +527,8 @@ def get_review_history(
             status_code=404,
             detail="Review case not found.",
         )
+
+    ensure_review_access(review_case, current_user)
 
     history_records = (
         db.query(ReviewHistory)
@@ -475,6 +546,10 @@ def get_review_history(
             {
                 "history_id": str(record.id),
                 "actor_name": record.actor_name,
+                "actor_user_id": (
+                    str(record.actor_user_id)
+                    if record.actor_user_id else None
+                ),
                 "action_type": record.action_type,
                 "previous_value": record.previous_value,
                 "new_value": record.new_value,

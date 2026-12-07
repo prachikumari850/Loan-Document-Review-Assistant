@@ -3,7 +3,12 @@ from collections import Counter
 import streamlit as st
 
 from frontend.services.api_client import get, APIError
-
+from frontend.services.auth import (
+    login,
+    logout,
+    is_authenticated,
+    get_current_user,
+)
 
 st.set_page_config(
     page_title="Loan Review Assistant",
@@ -162,6 +167,74 @@ st.markdown(
 )
 
 
+def show_login():
+    st.markdown(
+        """
+        <div style="text-align:center; padding:50px 0 20px;">
+            <h1 style="color:#172B4D;">Loan Review Assistant</h1>
+            <p style="color:#77839A;">
+                Document Intelligence Platform
+            </p>
+        </div>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    _, login_col, _ = st.columns([1, 1.2, 1])
+
+    with login_col:
+        with st.container(border=True):
+            st.markdown("### Sign in")
+            st.caption("Enter your account credentials to continue.")
+
+            with st.form("login_form"):
+                email = st.text_input(
+                    "Email address",
+                    placeholder="Enter your email",
+                )
+
+                password = st.text_input(
+                    "Password",
+                    type="password",
+                    placeholder="Enter your password",
+                )
+
+                submitted = st.form_submit_button(
+                    "Sign in",
+                    use_container_width=True,
+                )
+
+            if submitted:
+                if not email.strip() or not password:
+                    st.warning("Enter both email and password.")
+                else:
+                    try:
+                        login(email, password)
+                        st.rerun()
+
+                    except APIError as error:
+                        st.error(str(error))
+
+
+if not is_authenticated():
+    st.markdown(
+        """
+        <style>
+        [data-testid="stSidebar"] {
+            display: none;
+        }
+
+        [data-testid="collapsedControl"] {
+            display: none;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
+
+    show_login()
+    st.stop()
+
 
 def load_dashboard_data():
     applicants = get("/api/v1/applicants/")
@@ -239,6 +312,18 @@ with st.sidebar:
         index=0,
         label_visibility="collapsed",
     )
+
+    st.divider()
+
+    current_user = get_current_user()
+
+    st.caption("SIGNED IN AS")
+    st.markdown(f"**{current_user.get('full_name', 'User')}**")
+    st.caption(current_user.get("role", "").replace("_", " ").title())
+
+    if st.button("Logout", use_container_width=True):
+        logout()
+        st.rerun()
 
     st.divider()
 

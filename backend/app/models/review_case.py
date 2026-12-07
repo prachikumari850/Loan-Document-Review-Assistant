@@ -58,6 +58,16 @@ class ReviewCase(Base):
         nullable=True,
     )
 
+    assigned_reviewer_id: Mapped[uuid.UUID | None] = mapped_column(
+        UUID(as_uuid=True),
+        ForeignKey(
+            "users.id",
+            ondelete="SET NULL",
+        ),
+        nullable=True,
+        index=True,
+    )
+
     review_status: Mapped[str] = mapped_column(
         String(30),
         nullable=False,

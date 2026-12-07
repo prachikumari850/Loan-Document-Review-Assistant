@@ -16,6 +16,7 @@ class ApplicantUpdate(BaseModel):
     )
 
     date_of_birth: date | None = None
+    
 class ApplicantCreate(BaseModel):
     full_name: str = Field(
         min_length=2,

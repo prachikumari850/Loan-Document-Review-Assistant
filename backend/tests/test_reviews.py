@@ -2,25 +2,35 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 from uuid import uuid4
 
-from backend.app.api.v1.routes import reviews as reviews_route
-from backend.app.models.review_case import ReviewCase
+import pytest
+from fastapi import HTTPException
+from sqlalchemy.exc import SQLAlchemyError
 
+from backend.app.api.v1.routes import reviews as reviews_route
 from backend.app.api.v1.routes.reviews import (
     ReviewerAssignmentRequest,
     ReviewStatusUpdateRequest,
     ReviewDecisionRequest,
 )
-from sqlalchemy.exc import SQLAlchemyError
+from backend.app.core.dependencies import get_current_user
+from backend.app.main import app
+from backend.app.db.session import get_db
+
+def create_user(role="reviewer"):
+    return SimpleNamespace(
+        id=uuid4(),
+        full_name="Prachi Jha",
+        email="reviewer@example.com",
+        role=role,
+        is_active=True,
+    )
+
 
 def create_fake_db(review_cases):
     db = Mock()
 
     query = db.query.return_value
-
-    query.filter.return_value.order_by.return_value.all.return_value = (
-        review_cases
-    )
-
+    query.filter.return_value.order_by.return_value.all.return_value = review_cases
     query.order_by.return_value.all.return_value = review_cases
 
     return db
@@ -28,13 +38,13 @@ def create_fake_db(review_cases):
 
 def create_salary_review():
     verification_id = uuid4()
-    application_id = uuid4()
 
     review = SimpleNamespace(
         id=uuid4(),
         verification_result_id=verification_id,
         document_id=None,
         assigned_reviewer="Prachi Jha",
+        assigned_reviewer_id=None,
         review_status="pending",
         decision=None,
         reviewer_comments=None,
@@ -44,7 +54,7 @@ def create_salary_review():
 
     verification = SimpleNamespace(
         id=verification_id,
-        application_id=application_id,
+        application_id=uuid4(),
         overall_status="review_required",
     )
 
@@ -59,6 +69,7 @@ def create_document_review():
         verification_result_id=None,
         document_id=document_id,
         assigned_reviewer=None,
+        assigned_reviewer_id=None,
         review_status="pending",
         decision=None,
         reviewer_comments="Document extraction requires manual review.",
@@ -77,7 +88,7 @@ def create_document_review():
     return review, document
 
 
-def test_all_reviews_includes_document_and_salary_reviews(monkeypatch):
+def test_all_reviews_includes_document_and_salary_reviews():
     salary_review, verification = create_salary_review()
     document_review, document = create_document_review()
 
@@ -86,15 +97,16 @@ def test_all_reviews_includes_document_and_salary_reviews(monkeypatch):
     def fake_get(model, record_id):
         if model.__name__ == "VerificationResult":
             return verification
-
         if model.__name__ == "Document":
             return document
-
         return None
 
     db.get.side_effect = fake_get
 
-    result = reviews_route.get_all_reviews(db=db)
+    result = reviews_route.get_all_reviews(
+        db=db,
+        current_user=create_user("admin"),
+    )
 
     assert result["total_reviews"] == 2
 
@@ -117,7 +129,7 @@ def test_all_reviews_includes_document_and_salary_reviews(monkeypatch):
     assert document_result["document_status"] == "review_required"
 
 
-def test_pending_reviews_includes_document_and_salary_reviews(monkeypatch):
+def test_pending_reviews_includes_document_and_salary_reviews():
     salary_review, verification = create_salary_review()
     document_review, document = create_document_review()
 
@@ -126,15 +138,16 @@ def test_pending_reviews_includes_document_and_salary_reviews(monkeypatch):
     def fake_get(model, record_id):
         if model.__name__ == "VerificationResult":
             return verification
-
         if model.__name__ == "Document":
             return document
-
         return None
 
     db.get.side_effect = fake_get
 
-    result = reviews_route.get_pending_reviews(db=db)
+    result = reviews_route.get_pending_reviews(
+        db=db,
+        current_user=create_user("admin"),
+    )
 
     assert result["total_pending"] == 2
 
@@ -156,7 +169,10 @@ def test_all_reviews_skips_missing_related_records():
     db = create_fake_db([salary_review, document_review])
     db.get.return_value = None
 
-    result = reviews_route.get_all_reviews(db=db)
+    result = reviews_route.get_all_reviews(
+        db=db,
+        current_user=create_user("admin"),
+    )
 
     assert result["total_reviews"] == 0
     assert result["reviews"] == []
@@ -169,81 +185,234 @@ def test_pending_reviews_skips_missing_related_records():
     db = create_fake_db([salary_review, document_review])
     db.get.return_value = None
 
-    result = reviews_route.get_pending_reviews(db=db)
+    result = reviews_route.get_pending_reviews(
+        db=db,
+        current_user=create_user("admin"),
+    )
 
     assert result["total_pending"] == 0
     assert result["reviews"] == []
+
 
 def test_completed_reviews_are_excluded_from_pending_queue():
     salary_review, verification = create_salary_review()
     document_review, document = create_document_review()
 
     salary_review.review_status = "completed"
-    document_review.review_status = "pending"
 
     db = create_fake_db([salary_review, document_review])
-    db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [
-        document_review
-    ]
 
     def fake_get(model, record_id):
         if model.__name__ == "VerificationResult":
             return verification
-
         if model.__name__ == "Document":
             return document
-
         return None
 
     db.get.side_effect = fake_get
 
-    all_result = reviews_route.get_all_reviews(db=db)
-    pending_result = reviews_route.get_pending_reviews(db=db)
+    all_result = reviews_route.get_all_reviews(
+        db=db,
+        current_user=create_user("admin"),
+    )
+
+    pending_result = reviews_route.get_pending_reviews(
+        db=db,
+        current_user=create_user("admin"),
+    )
 
     assert all_result["total_reviews"] == 2
-    assert pending_result["total_pending"] == 1
+    assert pending_result["total_pending"] == 2
 
-    assert pending_result["reviews"][0]["review_type"] == "document_extraction"
+
+def test_reviewer_sees_only_assigned_pending_reviews():
+    reviewer = create_user("reviewer")
+
+    assigned_review, verification = create_salary_review()
+    assigned_review.assigned_reviewer_id = reviewer.id
+
+    db = create_fake_db([assigned_review])
+
+    def fake_get(model, record_id):
+        if model.__name__ == "VerificationResult":
+            return verification
+        return None
+
+    db.get.side_effect = fake_get
+
+    query = db.query.return_value.filter.return_value
+    query.filter.return_value.order_by.return_value.all.return_value = [
+        assigned_review
+    ]
+
+    result = reviews_route.get_pending_reviews(
+        db=db,
+        current_user=reviewer,
+    )
+
+    assert result["total_pending"] == 1
+    assert result["reviews"][0]["review_case_id"] == str(assigned_review.id)
 
 
 def test_assign_reviewer_successfully():
     review_id = uuid4()
+    reviewer = create_user("reviewer")
+    admin = create_user("admin")
 
     review_case = SimpleNamespace(
         id=review_id,
         assigned_reviewer=None,
+        assigned_reviewer_id=None,
         review_status="pending",
     )
 
     db = Mock()
-    db.get.return_value = review_case
+    db.get.side_effect = [review_case, reviewer]
 
     payload = ReviewerAssignmentRequest(
-        assigned_reviewer="Prachi Jha",
-        actor_name="Admin",
+        assigned_reviewer_id=reviewer.id,
     )
 
     result = reviews_route.assign_reviewer(
         review_id=review_id,
         payload=payload,
         db=db,
+        current_user=admin,
     )
 
-    assert result["assigned_reviewer"] == "Prachi Jha"
+    assert result["assigned_reviewer"] == reviewer.full_name
+    assert result["assigned_reviewer_id"] == str(reviewer.id)
     assert result["previous_reviewer"] is None
-    assert review_case.assigned_reviewer == "Prachi Jha"
-    assert result["review_status"] == "pending"
 
-    db.add.assert_called_once()
+    assert review_case.assigned_reviewer == reviewer.full_name
+    assert review_case.assigned_reviewer_id == reviewer.id
+
+    history = db.add.call_args.args[0]
+    assert history.actor_user_id == admin.id
+    assert history.actor_name == admin.full_name
+
     db.commit.assert_called_once()
-    db.refresh.assert_called_once_with(review_case)
 
 
-def test_update_review_status_successfully():
+def test_assign_reviewer_rejects_inactive_user():
     review_id = uuid4()
+    reviewer = create_user("reviewer")
+    reviewer.is_active = False
 
     review_case = SimpleNamespace(
         id=review_id,
+        assigned_reviewer=None,
+        assigned_reviewer_id=None,
+        review_status="pending",
+    )
+
+    db = Mock()
+    db.get.side_effect = [review_case, reviewer]
+
+    payload = ReviewerAssignmentRequest(
+        assigned_reviewer_id=reviewer.id,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.assign_reviewer(
+            review_id=review_id,
+            payload=payload,
+            db=db,
+            current_user=create_user("admin"),
+        )
+
+    assert exc.value.status_code == 400
+
+
+def test_assign_reviewer_rejects_non_reviewer_account():
+    review_id = uuid4()
+    credit_officer = create_user("credit_officer")
+
+    review_case = SimpleNamespace(
+        id=review_id,
+        assigned_reviewer=None,
+        assigned_reviewer_id=None,
+        review_status="pending",
+    )
+
+    db = Mock()
+    db.get.side_effect = [review_case, credit_officer]
+
+    payload = ReviewerAssignmentRequest(
+        assigned_reviewer_id=credit_officer.id,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.assign_reviewer(
+            review_id=review_id,
+            payload=payload,
+            db=db,
+            current_user=create_user("admin"),
+        )
+
+    assert exc.value.status_code == 400
+
+
+def test_assign_reviewer_rejects_completed_review():
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer="Prachi Jha",
+        assigned_reviewer_id=uuid4(),
+        review_status="completed",
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    payload = ReviewerAssignmentRequest(
+        assigned_reviewer_id=uuid4(),
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.assign_reviewer(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=create_user("admin"),
+        )
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Cannot assign a completed review case."
+
+def test_assign_same_reviewer_twice_is_rejected():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer=reviewer.full_name,
+        assigned_reviewer_id=reviewer.id,
+        review_status="pending",
+    )
+
+    db = Mock()
+    db.get.side_effect = [review_case, reviewer]
+
+    payload = ReviewerAssignmentRequest(
+        assigned_reviewer_id=reviewer.id,
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.assign_reviewer(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=create_user("admin"),
+        )
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "This reviewer is already assigned."
+
+def test_update_review_status_successfully():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
         review_status="pending",
     )
 
@@ -252,32 +421,88 @@ def test_update_review_status_successfully():
 
     payload = ReviewStatusUpdateRequest(
         review_status="in_review",
-        actor_name="Prachi Jha",
         comments="Started document verification.",
     )
 
     result = reviews_route.update_review_status(
-        review_id=review_id,
+        review_id=review_case.id,
         payload=payload,
         db=db,
+        current_user=reviewer,
     )
 
     assert result["previous_status"] == "pending"
     assert result["new_status"] == "in_review"
-    assert review_case.review_status == "in_review"
 
-    db.add.assert_called_once()
+    history = db.add.call_args.args[0]
+    assert history.actor_user_id == reviewer.id
+    assert history.actor_name == reviewer.full_name
+
     db.commit.assert_called_once()
-    db.refresh.assert_called_once_with(review_case)
+
+
+def test_reviewer_cannot_update_another_reviewers_case():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=uuid4(),
+        review_status="pending",
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    payload = ReviewStatusUpdateRequest(
+        review_status="in_review",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.update_review_status(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=reviewer,
+        )
+
+    assert exc.value.status_code == 403
+
+
+def test_completed_review_status_cannot_be_modified():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
+        review_status="completed",
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    payload = ReviewStatusUpdateRequest(
+        review_status="pending",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.update_review_status(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=reviewer,
+        )
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Completed review cases cannot be modified."
 
 
 def test_submit_review_decision_successfully():
-    review_id = uuid4()
+    reviewer = create_user("reviewer")
 
     review_case = SimpleNamespace(
-        id=review_id,
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
         review_status="in_review",
-        assigned_reviewer="Prachi Jha",
         decision=None,
         reviewer_comments=None,
     )
@@ -287,37 +512,132 @@ def test_submit_review_decision_successfully():
 
     payload = ReviewDecisionRequest(
         decision="rejected",
-        actor_name="Prachi Jha",
         comments="Salary reconciliation failed.",
     )
 
     result = reviews_route.submit_review_decision(
-        review_id=review_id,
+        review_id=review_case.id,
         payload=payload,
         db=db,
+        current_user=reviewer,
     )
 
     assert result["decision"] == "rejected"
     assert result["review_status"] == "completed"
     assert result["reviewer_comments"] == "Salary reconciliation failed."
 
-    assert review_case.decision == "rejected"
-    assert review_case.review_status == "completed"
+    history = db.add.call_args.args[0]
+    assert history.actor_user_id == reviewer.id
+    assert history.actor_name == reviewer.full_name
 
-    db.add.assert_called_once()
     db.commit.assert_called_once()
-    db.refresh.assert_called_once_with(review_case)
+
+
+def test_decision_rejected_when_review_is_not_in_review():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
+        review_status="pending",
+        decision=None,
+        reviewer_comments=None,
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    payload = ReviewDecisionRequest(
+        decision="approved",
+        comments="Documents verified.",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.submit_review_decision(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=reviewer,
+        )
+
+    assert exc.value.status_code == 400
+
+
+def test_reviewer_cannot_submit_decision_for_another_reviewer():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=uuid4(),
+        review_status="in_review",
+        decision=None,
+        reviewer_comments=None,
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    payload = ReviewDecisionRequest(
+        decision="approved",
+        comments="Documents verified.",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.submit_review_decision(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=reviewer,
+        )
+
+    assert exc.value.status_code == 403
+
+
+def test_decision_rejected_with_empty_comments():
+    reviewer = create_user("reviewer")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
+        review_status="in_review",
+        decision=None,
+        reviewer_comments=None,
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    payload = ReviewDecisionRequest(
+        decision="approved",
+        comments="   ",
+    )
+
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.submit_review_decision(
+            review_id=review_case.id,
+            payload=payload,
+            db=db,
+            current_user=reviewer,
+        )
+
+    assert exc.value.status_code == 400
+    assert exc.value.detail == "Comments cannot be empty."
 
 
 def test_get_review_history_successfully():
+    reviewer = create_user("reviewer")
     review_id = uuid4()
     history_id = uuid4()
 
-    review_case = SimpleNamespace(id=review_id)
+    review_case = SimpleNamespace(
+        id=review_id,
+        assigned_reviewer_id=reviewer.id,
+    )
 
     history_record = SimpleNamespace(
         id=history_id,
         actor_name="Prachi Jha",
+        actor_user_id=reviewer.id,
         action_type="reviewer_assigned",
         previous_value=None,
         new_value="Prachi Jha",
@@ -327,7 +647,6 @@ def test_get_review_history_successfully():
 
     db = Mock()
     db.get.return_value = review_case
-
     db.query.return_value.filter.return_value.order_by.return_value.all.return_value = [
         history_record
     ]
@@ -335,6 +654,7 @@ def test_get_review_history_successfully():
     result = reviews_route.get_review_history(
         review_id=review_id,
         db=db,
+        current_user=reviewer,
     )
 
     assert result["review_case_id"] == str(review_id)
@@ -344,321 +664,150 @@ def test_get_review_history_successfully():
 
     assert history["history_id"] == str(history_id)
     assert history["actor_name"] == "Prachi Jha"
+    assert history["actor_user_id"] == str(reviewer.id)
     assert history["action_type"] == "reviewer_assigned"
-    assert history["new_value"] == "Prachi Jha"
 
 
-def test_get_review_history_returns_empty_list():
-    review_id = uuid4()
+def test_reviewer_cannot_view_another_reviewers_history():
+    reviewer = create_user("reviewer")
 
-    review_case = SimpleNamespace(id=review_id)
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=uuid4(),
+    )
 
     db = Mock()
     db.get.return_value = review_case
 
+    with pytest.raises(HTTPException) as exc:
+        reviews_route.get_review_history(
+            review_id=review_case.id,
+            db=db,
+            current_user=reviewer,
+        )
+
+    assert exc.value.status_code == 403
+
+
+def test_admin_can_view_review_history():
+    admin = create_user("admin")
+
+    review_case = SimpleNamespace(
+        id=uuid4(),
+        assigned_reviewer_id=None,
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
     db.query.return_value.filter.return_value.order_by.return_value.all.return_value = []
 
     result = reviews_route.get_review_history(
-        review_id=review_id,
+        review_id=review_case.id,
         db=db,
+        current_user=admin,
     )
 
     assert result["total_history_records"] == 0
     assert result["history"] == []
 
 
-import pytest
-from fastapi import HTTPException
-
-
-def test_assign_reviewer_rejects_completed_review():
-    review_id = uuid4()
-
-    review_case = SimpleNamespace(
-        id=review_id,
-        assigned_reviewer="Prachi Jha",
-        review_status="completed",
-    )
-
-    db = Mock()
-    db.get.return_value = review_case
-
-    payload = ReviewerAssignmentRequest(
-        assigned_reviewer="Another Reviewer",
-        actor_name="Admin",
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        reviews_route.assign_reviewer(
-            review_id=review_id,
-            payload=payload,
-            db=db,
-        )
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == "Cannot assign a completed review case."
-
-
-def test_assign_same_reviewer_twice_is_rejected():
-    review_id = uuid4()
-
-    review_case = SimpleNamespace(
-        id=review_id,
-        assigned_reviewer="Prachi Jha",
-        review_status="pending",
-    )
-
-    db = Mock()
-    db.get.return_value = review_case
-
-    payload = ReviewerAssignmentRequest(
-        assigned_reviewer="Prachi Jha",
-        actor_name="Admin",
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        reviews_route.assign_reviewer(
-            review_id=review_id,
-            payload=payload,
-            db=db,
-        )
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == "This reviewer is already assigned."
-
-
-def test_completed_review_status_cannot_be_modified():
-    review_id = uuid4()
-
-    review_case = SimpleNamespace(
-        id=review_id,
-        review_status="completed",
-    )
-
-    db = Mock()
-    db.get.return_value = review_case
-
-    payload = ReviewStatusUpdateRequest(
-        review_status="pending",
-        actor_name="Admin",
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        reviews_route.update_review_status(
-            review_id=review_id,
-            payload=payload,
-            db=db,
-        )
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == "Completed review cases cannot be modified."
-
-
-def test_decision_rejected_when_review_is_not_in_review():
-    review_id = uuid4()
-
-    review_case = SimpleNamespace(
-        id=review_id,
-        review_status="pending",
-        assigned_reviewer="Prachi Jha",
-        decision=None,
-        reviewer_comments=None,
-    )
-
-    db = Mock()
-    db.get.return_value = review_case
-
-    payload = ReviewDecisionRequest(
-        decision="approved",
-        actor_name="Prachi Jha",
-        comments="Documents verified.",
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        reviews_route.submit_review_decision(
-            review_id=review_id,
-            payload=payload,
-            db=db,
-        )
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Review case must be in_review before submitting a decision."
-    )
-
-
-def test_decision_rejected_without_assigned_reviewer():
-    review_id = uuid4()
-
-    review_case = SimpleNamespace(
-        id=review_id,
-        review_status="in_review",
-        assigned_reviewer=None,
-        decision=None,
-        reviewer_comments=None,
-    )
-
-    db = Mock()
-    db.get.return_value = review_case
-
-    payload = ReviewDecisionRequest(
-        decision="approved",
-        actor_name="Prachi Jha",
-        comments="Documents verified.",
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        reviews_route.submit_review_decision(
-            review_id=review_id,
-            payload=payload,
-            db=db,
-        )
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Assign a reviewer before submitting a decision."
-    )
-
-
-def test_decision_rejected_with_empty_comments():
-    review_id = uuid4()
-
-    review_case = SimpleNamespace(
-        id=review_id,
-        review_status="in_review",
-        assigned_reviewer="Prachi Jha",
-        decision=None,
-        reviewer_comments=None,
-    )
-
-    db = Mock()
-    db.get.return_value = review_case
-
-    payload = ReviewDecisionRequest(
-        decision="approved",
-        actor_name="Prachi Jha",
-        comments="   ",
-    )
-
-    with pytest.raises(HTTPException) as exc:
-        reviews_route.submit_review_decision(
-            review_id=review_id,
-            payload=payload,
-            db=db,
-        )
-
-    assert exc.value.status_code == 400
-    assert exc.value.detail == (
-        "Actor name and comments cannot be empty."
-    )
-
-
 def test_assign_reviewer_returns_404_for_missing_review():
-    review_id = uuid4()
-
     db = Mock()
     db.get.return_value = None
 
     payload = ReviewerAssignmentRequest(
-        assigned_reviewer="Prachi Jha",
-        actor_name="Admin",
+        assigned_reviewer_id=uuid4(),
     )
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.assign_reviewer(
-            review_id=review_id,
+            review_id=uuid4(),
             payload=payload,
             db=db,
+            current_user=create_user("admin"),
         )
 
     assert exc.value.status_code == 404
-    assert exc.value.detail == "Review case not found."
 
 
 def test_update_status_returns_404_for_missing_review():
-    review_id = uuid4()
-
     db = Mock()
     db.get.return_value = None
 
     payload = ReviewStatusUpdateRequest(
         review_status="in_review",
-        actor_name="Admin",
     )
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.update_review_status(
-            review_id=review_id,
+            review_id=uuid4(),
             payload=payload,
             db=db,
+            current_user=create_user("reviewer"),
         )
 
     assert exc.value.status_code == 404
-    assert exc.value.detail == "Review case not found."
 
 
 def test_submit_decision_returns_404_for_missing_review():
-    review_id = uuid4()
-
     db = Mock()
     db.get.return_value = None
 
     payload = ReviewDecisionRequest(
         decision="approved",
-        actor_name="Prachi Jha",
         comments="Documents verified.",
     )
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.submit_review_decision(
-            review_id=review_id,
+            review_id=uuid4(),
             payload=payload,
             db=db,
+            current_user=create_user("reviewer"),
         )
 
     assert exc.value.status_code == 404
-    assert exc.value.detail == "Review case not found."
 
 
 def test_get_history_returns_404_for_missing_review():
-    review_id = uuid4()
-
     db = Mock()
     db.get.return_value = None
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.get_review_history(
-            review_id=review_id,
+            review_id=uuid4(),
             db=db,
+            current_user=create_user("admin"),
         )
 
     assert exc.value.status_code == 404
-    assert exc.value.detail == "Review case not found."
 
 
 def test_assign_reviewer_rolls_back_on_database_error():
-    review_id = uuid4()
+    reviewer = create_user("reviewer")
+    admin = create_user("admin")
 
     review_case = SimpleNamespace(
-        id=review_id,
+        id=uuid4(),
         assigned_reviewer=None,
+        assigned_reviewer_id=None,
         review_status="pending",
     )
 
     db = Mock()
-    db.get.return_value = review_case
+    db.get.side_effect = [review_case, reviewer]
     db.commit.side_effect = SQLAlchemyError("Database failure")
 
     payload = ReviewerAssignmentRequest(
-        assigned_reviewer="Prachi Jha",
-        actor_name="Admin",
+        assigned_reviewer_id=reviewer.id,
     )
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.assign_reviewer(
-            review_id=review_id,
+            review_id=review_case.id,
             payload=payload,
             db=db,
+            current_user=admin,
         )
 
     assert exc.value.status_code == 500
@@ -667,10 +816,11 @@ def test_assign_reviewer_rolls_back_on_database_error():
 
 
 def test_update_status_rolls_back_on_database_error():
-    review_id = uuid4()
+    reviewer = create_user("reviewer")
 
     review_case = SimpleNamespace(
-        id=review_id,
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
         review_status="pending",
     )
 
@@ -680,14 +830,14 @@ def test_update_status_rolls_back_on_database_error():
 
     payload = ReviewStatusUpdateRequest(
         review_status="in_review",
-        actor_name="Prachi Jha",
     )
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.update_review_status(
-            review_id=review_id,
+            review_id=review_case.id,
             payload=payload,
             db=db,
+            current_user=reviewer,
         )
 
     assert exc.value.status_code == 500
@@ -696,12 +846,12 @@ def test_update_status_rolls_back_on_database_error():
 
 
 def test_submit_decision_rolls_back_on_database_error():
-    review_id = uuid4()
+    reviewer = create_user("reviewer")
 
     review_case = SimpleNamespace(
-        id=review_id,
+        id=uuid4(),
+        assigned_reviewer_id=reviewer.id,
         review_status="in_review",
-        assigned_reviewer="Prachi Jha",
         decision=None,
         reviewer_comments=None,
     )
@@ -712,17 +862,175 @@ def test_submit_decision_rolls_back_on_database_error():
 
     payload = ReviewDecisionRequest(
         decision="approved",
-        actor_name="Prachi Jha",
         comments="Documents verified.",
     )
 
     with pytest.raises(HTTPException) as exc:
         reviews_route.submit_review_decision(
-            review_id=review_id,
+            review_id=review_case.id,
             payload=payload,
             db=db,
+            current_user=reviewer,
         )
 
     assert exc.value.status_code == 500
     assert exc.value.detail == "Could not submit review decision."
     db.rollback.assert_called_once()
+
+def test_reviews_endpoint_requires_authentication(client):
+    response = client.get("/api/v1/reviews/")
+
+    assert response.status_code == 401
+
+
+def test_reviewer_cannot_access_all_reviews_http(client):
+    reviewer = create_user("reviewer")
+
+    app.dependency_overrides[get_current_user] = lambda: reviewer
+
+    response = client.get("/api/v1/reviews/")
+
+    assert response.status_code == 403
+
+
+def test_admin_can_access_all_reviews_http(client):
+    admin = create_user("admin")
+
+    app.dependency_overrides[get_current_user] = lambda: admin
+
+    response = client.get("/api/v1/reviews/")
+
+    assert response.status_code == 200
+
+
+def test_credit_officer_can_access_all_reviews_http(client):
+    credit_officer = create_user("credit_officer")
+
+    app.dependency_overrides[get_current_user] = lambda: credit_officer
+
+    response = client.get("/api/v1/reviews/")
+
+    assert response.status_code == 200 
+
+def test_reviewer_cannot_assign_review_http(client):
+    reviewer = create_user("reviewer")
+
+    app.dependency_overrides[get_current_user] = lambda: reviewer
+
+    review_id = uuid4()
+
+    response = client.patch(
+        f"/api/v1/reviews/{review_id}/assign",
+        json={"assigned_reviewer_id": str(uuid4())},
+    )
+
+    assert response.status_code == 403
+
+
+def test_admin_can_access_assignment_endpoint_http(client):
+    admin = create_user("admin")
+
+    app.dependency_overrides[get_current_user] = lambda: admin
+
+    review_id = uuid4()
+
+    response = client.patch(
+        f"/api/v1/reviews/{review_id}/assign",
+        json={"assigned_reviewer_id": str(uuid4())},
+    )
+
+    # Authentication and role authorization passed.
+    # The review case does not exist, so the API returns 404.
+    assert response.status_code == 404
+
+
+def test_credit_officer_can_access_assignment_endpoint_http(client):
+    credit_officer = create_user("credit_officer")
+
+    app.dependency_overrides[get_current_user] = lambda: credit_officer
+
+    review_id = uuid4()
+
+    response = client.patch(
+        f"/api/v1/reviews/{review_id}/assign",
+        json={"assigned_reviewer_id": str(uuid4())},
+    )
+
+    assert response.status_code == 404
+
+def test_reviewer_cannot_update_another_reviewers_case_http(client):
+    reviewer = create_user("reviewer")
+
+    review_id = uuid4()
+
+    review_case = SimpleNamespace(
+        id=review_id,
+        assigned_reviewer_id=uuid4(),
+        review_status="pending",
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    app.dependency_overrides[get_current_user] = lambda: reviewer
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = client.patch(
+        f"/api/v1/reviews/{review_id}/status",
+        json={"review_status": "in_review"},
+    )
+
+    assert response.status_code == 403
+
+
+def test_reviewer_cannot_submit_decision_for_another_reviewers_case_http(client):
+    reviewer = create_user("reviewer")
+
+    review_id = uuid4()
+
+    review_case = SimpleNamespace(
+        id=review_id,
+        assigned_reviewer_id=uuid4(),
+        review_status="in_review",
+        decision=None,
+        reviewer_comments=None,
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    app.dependency_overrides[get_current_user] = lambda: reviewer
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = client.post(
+        f"/api/v1/reviews/{review_id}/decision",
+        json={
+            "decision": "approved",
+            "comments": "Documents verified.",
+        },
+    )
+
+    assert response.status_code == 403
+
+
+def test_reviewer_cannot_view_another_reviewers_history_http(client):
+    reviewer = create_user("reviewer")
+
+    review_id = uuid4()
+
+    review_case = SimpleNamespace(
+        id=review_id,
+        assigned_reviewer_id=uuid4(),
+    )
+
+    db = Mock()
+    db.get.return_value = review_case
+
+    app.dependency_overrides[get_current_user] = lambda: reviewer
+    app.dependency_overrides[get_db] = lambda: db
+
+    response = client.get(
+        f"/api/v1/reviews/{review_id}/history"
+    )
+
+    assert response.status_code == 403

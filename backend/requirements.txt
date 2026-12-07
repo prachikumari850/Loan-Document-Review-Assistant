@@ -9,3 +9,6 @@ pytesseract
 Pillow
 httpx
 pgvector
+PyJWT
+pwdlib[argon2]
+email-validator

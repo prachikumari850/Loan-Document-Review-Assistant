@@ -7,3 +7,4 @@ from backend.app.models.document_structured_extraction import DocumentStructured
 from backend.app.models.review_case import ReviewCase
 from backend.app.models.review_history import ReviewHistory
 from backend.app.models.verification_result import VerificationResult
+from backend.app.models.user import User
