@@ -4,6 +4,7 @@ import httpx
 from sqlalchemy.orm import Session
 
 from backend.app.models.verification_result import VerificationResult
+from backend.app.models.user import User
 from backend.app.modules.rag.retrieval import retrieve_relevant_chunks
 from uuid import UUID
 
@@ -448,6 +449,7 @@ def generate_rag_answer(
     document_id=None,
     application_id=None,
     top_k: int = 5,
+    current_user: User | None = None,
 ) -> dict:
     """
     Retrieve relevant document chunks and generate an
@@ -473,6 +475,7 @@ def generate_rag_answer(
         application_id=application_id,
         top_k=top_k,
         document_types=document_types,
+        current_user=current_user,
     )
 
     if not retrieved_chunks:

@@ -8,6 +8,58 @@ from frontend.services.auth import require_auth
 
 current_user = require_auth(["admin", "credit_officer", "reviewer"])
 
+if current_user.get("role") == "reviewer":
+    st.title("Reviewer Dashboard")
+    st.caption(f"Welcome, {current_user.get('full_name', 'Reviewer')}")
+
+    try:
+        assigned_data = get("/api/v1/reviews/assigned")
+
+        if not isinstance(assigned_data, dict):
+            raise APIError("Invalid response from assigned reviews API.")
+
+        reviews = assigned_data.get("reviews", [])
+
+        if not isinstance(reviews, list):
+            raise APIError("Invalid reviews data.")
+
+        total_reviews = len(reviews)
+        pending_count = sum(
+            1 for review in reviews
+            if review.get("review_status") == "pending"
+        )
+        in_review_count = sum(
+            1 for review in reviews
+            if review.get("review_status") == "in_review"
+        )
+        completed_count = sum(
+            1 for review in reviews
+            if review.get("review_status") == "completed"
+        )
+
+        col1, col2, col3, col4 = st.columns(4)
+
+        col1.metric("Total Assigned", total_reviews)
+        col2.metric("Pending", pending_count)
+        col3.metric("In Review", in_review_count)
+        col4.metric("Completed", completed_count)
+
+        st.subheader("My Assigned Reviews")
+
+        if reviews:
+            st.dataframe(
+                reviews,
+                use_container_width=True,
+                hide_index=True,
+            )
+        else:
+            st.info("You currently have no assigned reviews.")
+
+    except APIError as exc:
+        st.error(f"Unable to load your assigned reviews: {exc}")
+
+    st.stop()
+
 st.markdown(
     """
     <style>

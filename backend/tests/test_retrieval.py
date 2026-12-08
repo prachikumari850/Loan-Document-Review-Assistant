@@ -159,3 +159,35 @@ def test_retrieval_without_document_type_filter_searches_all_types():
     statement = fake_db.execute.call_args.args[0]
 
     assert "document_type" not in str(statement.whereclause)
+
+def test_reviewer_retrieval_filters_by_assigned_documents():
+    reviewer_id = uuid4()
+
+    fake_reviewer = Mock()
+    fake_reviewer.id = reviewer_id
+    fake_reviewer.role = "reviewer"
+
+    fake_db = Mock()
+    fake_db.execute.return_value.all.return_value = []
+
+    with patch(
+        "backend.app.modules.rag.retrieval.generate_query_embedding",
+        return_value=[0.1] * 768,
+    ):
+        retrieve_relevant_chunks(
+            db=fake_db,
+            question="What is the applicant's salary?",
+            application_id=uuid4(),
+            current_user=fake_reviewer,
+        )
+
+    statement = fake_db.execute.call_args.args[0]
+    compiled = statement.compile()
+
+    sql = str(compiled).lower()
+
+    assert "review_cases" in sql
+    assert "verification_results" in sql
+    assert "assigned_reviewer_id" in sql
+
+    assert reviewer_id in compiled.params.values()

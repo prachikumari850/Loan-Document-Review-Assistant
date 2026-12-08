@@ -4,7 +4,7 @@ from frontend.services.api_client import get, post, APIError
 
 from frontend.services.auth import require_auth
 
-require_auth(["admin", "credit_officer", "reviewer"])
+current_user = require_auth(["admin", "credit_officer", "reviewer"])
 
 st.markdown(
     """
@@ -206,19 +206,50 @@ def ask_assistant(question, scope, application_id, document_id=None):
 
 
 try:
-    applications = load_applications()
+    if current_user.get("role") == "reviewer":
 
-    if not applications:
-        st.info("Create an application before using the assistant.")
+        # Reviewers can only see applications linked to their assigned cases.
+        assigned_data = get("/api/v1/reviews/assigned")
+
+        if not isinstance(assigned_data, dict):
+            raise ValueError("Unexpected assigned reviews response.")
+
+        assigned_reviews = assigned_data.get("reviews", [])
+
+        if not assigned_reviews:
+            st.info("You do not have any assigned reviews yet.")
+            st.stop()
+
+        # Build application options from assigned review cases.
+        application_options = {}
+
+        for review in assigned_reviews:
+            application_id = review.get("application_id")
+
+            if application_id:
+                application_options[
+                    f"Application ({application_id})"
+                ] = application_id
+
+    else:
+        # Admin and Credit Officer retain access to all applications.
+        applications = load_applications()
+
+        if not applications:
+            st.info("Create an application before using the assistant.")
+            st.stop()
+
+        application_options = {
+            (
+                f"{application.get('loan_type', 'Application')} "
+                f"({application.get('id')})"
+            ): application.get("id")
+            for application in applications
+        }
+
+    if not application_options:
+        st.info("No applications are available for your assigned reviews.")
         st.stop()
-
-    application_options = {
-        (
-            f"{application.get('loan_type', 'Application')} "
-            f"({application.get('id')})"
-        ): application.get("id")
-        for application in applications
-    }
 
     st.markdown("### Search Scope")
 

@@ -1,11 +1,14 @@
 from uuid import UUID
 
-from sqlalchemy import select
+from sqlalchemy import select, union
 from sqlalchemy.orm import Session
 
 from backend.app.models.document import Document
 from backend.app.models.document_chunk import DocumentChunk
+from backend.app.models.review_case import ReviewCase
+from backend.app.models.verification_result import VerificationResult
 from backend.app.integrations.embeddings import generate_query_embedding
+from backend.app.models.user import User
 
 ALLOWED_DOCUMENT_TYPES = {
     "payslip",
@@ -16,7 +19,6 @@ ALLOWED_DOCUMENT_TYPES = {
     "other",
 }
 
-
 def retrieve_relevant_chunks(
     db: Session,
     question: str,
@@ -24,6 +26,7 @@ def retrieve_relevant_chunks(
     application_id: UUID | None = None,
     top_k: int = 5,
     document_types: list[str] | None = None,
+    current_user: User | None = None,
 ) -> list[dict]:
     """
     Retrieve relevant chunks with optional document-type filtering.
@@ -98,6 +101,54 @@ def retrieve_relevant_chunks(
     if application_id is not None:
         statement = statement.where(
             Document.application_id == application_id
+        )
+
+    # Step 6: Restrict Reviewer results to assigned documents.
+    if current_user is not None and current_user.role == "reviewer":
+
+        assigned_document_ids = union(
+            # Directly assigned documents.
+            select(ReviewCase.document_id).where(
+                ReviewCase.assigned_reviewer_id == current_user.id,
+                ReviewCase.document_id.is_not(None),
+            ),
+
+            # Payslips linked to assigned verification results.
+            select(VerificationResult.payslip_document_id)
+            .join(
+                ReviewCase,
+                ReviewCase.verification_result_id == VerificationResult.id,
+            )
+            .where(
+                ReviewCase.assigned_reviewer_id == current_user.id,
+                VerificationResult.payslip_document_id.is_not(None),
+            ),
+
+            # Bank statements linked to assigned verification results.
+            select(VerificationResult.bank_statement_document_id)
+            .join(
+                ReviewCase,
+                ReviewCase.verification_result_id == VerificationResult.id,
+            )
+            .where(
+                ReviewCase.assigned_reviewer_id == current_user.id,
+                VerificationResult.bank_statement_document_id.is_not(None),
+            ),
+
+            # Identity documents linked to assigned verification results.
+            select(VerificationResult.identity_document_id)
+            .join(
+                ReviewCase,
+                ReviewCase.verification_result_id == VerificationResult.id,
+            )
+            .where(
+                ReviewCase.assigned_reviewer_id == current_user.id,
+                VerificationResult.identity_document_id.is_not(None),
+            ),
+        )
+
+        statement = statement.where(
+            DocumentChunk.document_id.in_(assigned_document_ids)
         )
 
     # Step 6: Apply optional document-type filtering.

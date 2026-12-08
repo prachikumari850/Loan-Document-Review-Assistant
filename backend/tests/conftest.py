@@ -8,7 +8,8 @@ from sqlalchemy.orm import sessionmaker
 from backend.app.core.config import settings
 from backend.app.db.session import get_db
 from backend.app.main import app
-
+from backend.app.models.user import User
+from backend.app.core.security import hash_password, create_access_token
 
 TEST_DATABASE_NAME = "loan_assistant_test"
 
@@ -74,3 +75,41 @@ def client(db_session):
     finally:
         app.dependency_overrides.clear()
         app.dependency_overrides.update(original_overrides)
+
+@pytest.fixture
+def admin_headers(db_session):
+    admin = User(
+        email="test_admin@example.com",
+        full_name="Test Admin",
+        password_hash=hash_password("TestAdmin@123"),
+        role="admin",
+        is_active=True,
+    )
+
+    db_session.add(admin)
+    db_session.flush()
+
+    token = create_access_token(admin.id)
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }
+
+@pytest.fixture
+def reviewer_headers(db_session):
+    reviewer = User(
+        email="test_reviewer@example.com",
+        full_name="Test Reviewer",
+        password_hash=hash_password("TestReviewer@123"),
+        role="reviewer",
+        is_active=True,
+    )
+
+    db_session.add(reviewer)
+    db_session.flush()
+
+    token = create_access_token(reviewer.id)
+
+    return {
+        "Authorization": f"Bearer {token}"
+    }

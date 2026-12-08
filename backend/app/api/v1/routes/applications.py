@@ -12,13 +12,15 @@ from backend.app.schemas.application import (
     ApplicationUpdate,
     ApplicationResponse,
 )
-
+from backend.app.core.dependencies import require_roles
 
 router = APIRouter(
     prefix="/applications",
     tags=["Applications"],
+    dependencies=[
+        Depends(require_roles("admin", "credit_officer"))
+    ],
 )
-
 
 # CREATE APPLICATION
 @router.post(

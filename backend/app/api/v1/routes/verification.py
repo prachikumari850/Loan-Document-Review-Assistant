@@ -17,6 +17,12 @@ from backend.app.modules.verification.service import (
     process_salary_verification,
 )
 from backend.app.models.review_case import ReviewCase
+from backend.app.core.dependencies import (
+    get_current_user,
+    require_roles,
+)
+from backend.app.models.user import User
+from sqlalchemy import select
 
 router = APIRouter(
     prefix="/verification",
@@ -62,6 +68,9 @@ def make_json_compatible(value):
 def verify_salary_documents(
     payload: SalaryVerificationRequest,
     db: Session = Depends(get_db),
+    current_user: User = Depends(
+        require_roles("admin", "credit_officer")
+    ),
 ):
     # 1. Retrieve the payslip.
     payslip = db.get(
@@ -275,6 +284,7 @@ def verify_salary_documents(
 def get_application_verification_history(
     application_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     # 1. Check whether the application exists.
     application = db.get(Application, application_id)
@@ -286,14 +296,40 @@ def get_application_verification_history(
         )
 
     # 2. Retrieve verification records, newest first.
-    records = (
-        db.query(VerificationResult)
-        .filter(
-            VerificationResult.application_id == application_id
+    query = db.query(VerificationResult).filter(
+        VerificationResult.application_id == application_id
+    )
+
+    if current_user.role == "reviewer":
+        assigned_verification_ids = (
+            select(ReviewCase.verification_result_id)
+            .where(
+                ReviewCase.assigned_reviewer_id == current_user.id,
+                ReviewCase.verification_result_id.is_not(None),
+            )
         )
+
+        query = query.filter(
+            VerificationResult.id.in_(assigned_verification_ids)
+        )
+
+    elif current_user.role not in {"admin", "credit_officer"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access verification history.",
+        )
+
+    records = (
+        query
         .order_by(VerificationResult.created_at.desc())
         .all()
     )
+
+    if current_user.role == "reviewer" and not records:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have access to verification history for this application.",
+        )
 
     # 3. Return verification history.
     return {
@@ -319,6 +355,7 @@ def get_application_verification_history(
 def get_verification_by_id(
     verification_id: UUID,
     db: Session = Depends(get_db),
+    current_user: User = Depends(get_current_user),
 ):
     record = db.get(
         VerificationResult,
@@ -329,6 +366,26 @@ def get_verification_by_id(
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Verification result not found.",
+        )
+
+    if current_user.role == "reviewer":
+        assigned_review = db.execute(
+            select(ReviewCase.id).where(
+                ReviewCase.verification_result_id == verification_id,
+                ReviewCase.assigned_reviewer_id == current_user.id,
+            )
+        ).scalar_one_or_none()
+
+        if assigned_review is None:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="You do not have access to this verification result.",
+            )
+
+    elif current_user.role not in {"admin", "credit_officer"}:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="You do not have permission to access this verification result.",
         )
 
     return {
