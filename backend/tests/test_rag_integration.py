@@ -8,6 +8,9 @@ from backend.app.modules.rag import ingestion, retrieval
 from backend.app.models.review_case import ReviewCase
 from backend.app.models.user import User
 from backend.app.models.verification_result import VerificationResult
+from backend.app.modules.rag.answer import (
+    build_document_salary_reconciliation_answer,
+)
 
 def create_test_document(
     db_session,
@@ -150,39 +153,46 @@ def test_ingestion_replaces_existing_chunks(
     assert len(chunks) == 1
     assert chunks[0].content == "Updated payslip information for testing."
 
-
-def test_ingestion_rejects_empty_pages(db_session):
+def test_ingestion_handles_empty_pages(db_session):
     document = create_test_document(db_session)
 
-    with pytest.raises(
-        ValueError,
-        match="No document pages were provided",
-    ):
-        ingestion.ingest_document_pages(
-            db=db_session,
-            document_id=document.id,
-            pages=[],
-        )
+    result = ingestion.ingest_document_pages(
+        db=db_session,
+        document_id=document.id,
+        pages=[],
+    )
 
+    assert result == 0
 
-def test_ingestion_rejects_pages_without_readable_text(
-    db_session,
-):
+    chunks = (
+        db_session.query(DocumentChunk)
+        .filter(DocumentChunk.document_id == document.id)
+        .all()
+    )
+
+    assert chunks == []
+
+def test_ingestion_handles_pages_without_readable_text(db_session):
     document = create_test_document(db_session)
 
-    with pytest.raises(
-        ValueError,
-        match="No readable text",
-    ):
-        ingestion.ingest_document_pages(
-            db=db_session,
-            document_id=document.id,
-            pages=[
-                (1, ""),
-                (2, "   "),
-            ],
-        )
+    result = ingestion.ingest_document_pages(
+        db=db_session,
+        document_id=document.id,
+        pages=[
+            (1, ""),
+            (2, "   "),
+        ],
+    )
 
+    assert result == 0
+
+    chunks = (
+        db_session.query(DocumentChunk)
+        .filter(DocumentChunk.document_id == document.id)
+        .all()
+    )
+
+    assert chunks == []
 
 def test_retrieve_relevant_chunks_by_similarity(
     db_session,
@@ -566,3 +576,64 @@ def test_reviewer_can_retrieve_documents_linked_to_assigned_verification(
 
     assert returned_document_ids == expected_document_ids
     assert len(results) == 3
+
+
+def test_document_salary_reconciliation_detects_mismatch():
+    retrieved_chunks = [
+        {
+            "content": (
+                "SALARY SLIP\n"
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00\n"
+                "Net salary payable: INR 60,000.00"
+            )
+        }
+    ]
+
+    answer = build_document_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is not None
+    assert "Calculated net salary: INR 58,500.00" in answer
+    assert "Difference: INR 1,500.00" in answer
+    assert "Reconciliation status: MISMATCH." in answer
+
+
+def test_document_salary_reconciliation_passes_matching_values():
+    retrieved_chunks = [
+        {
+            "content": (
+                "SALARY SLIP\n"
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00\n"
+                "Net salary payable: INR 58,500.00"
+            )
+        }
+    ]
+
+    answer = build_document_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is not None
+    assert "Calculated net salary: INR 58,500.00" in answer
+    assert "Difference: INR 0.00" in answer
+    assert "Reconciliation status: PASSED." in answer
+
+
+def test_document_salary_reconciliation_returns_none_when_value_missing():
+    retrieved_chunks = [
+        {
+            "content": (
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00"
+            )
+        }
+    ]
+
+    answer = build_document_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is None

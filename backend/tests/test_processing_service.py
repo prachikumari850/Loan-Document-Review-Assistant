@@ -75,6 +75,27 @@ def test_process_document_salary_reconciliation(
 
     db = FakeDB(document)
 
+    rag_ingestion_calls = []
+
+    def fake_ingest_document_pages(
+        db,
+        document_id,
+        pages,
+        commit=True,
+    ):
+        rag_ingestion_calls.append({
+            "document_id": document_id,
+            "pages": pages,
+            "commit": commit,
+        })
+        return 1
+
+    monkeypatch.setattr(
+        processing_service,
+        "ingest_document_pages",
+        fake_ingest_document_pages,
+    )
+
     monkeypatch.setattr(
         processing_service,
         "extract_document_text",
@@ -110,6 +131,18 @@ def test_process_document_salary_reconciliation(
     )
 
     assert db.committed is True
+
+    assert len(rag_ingestion_calls) == 1
+
+    assert rag_ingestion_calls[0]["document_id"] == document_id
+
+    assert rag_ingestion_calls[0]["pages"] == [
+        (1, "Synthetic payslip text")
+    ]
+
+    assert rag_ingestion_calls[0]["commit"] is False
+
+    assert result["rag_chunks_created"] == 1
 
     assert result["status"] == expected_document_status
 
@@ -156,4 +189,4 @@ def test_process_document_salary_reconciliation(
         assert review_cases[0].document_id == document_id
         assert review_cases[0].review_status == "pending"
     else:
-        assert len(review_cases) == 0
+        assert len(review_cases) == 0 

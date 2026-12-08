@@ -55,9 +55,15 @@ def temporary_upload_directory(monkeypatch, tmp_path):
     return upload_directory
 
 
-def upload_test_pdf(client, application_id, filename="test.pdf"):
+def upload_test_pdf(
+    client,
+    application_id,
+    admin_headers,
+    filename="test.pdf",
+):
     return client.post(
         "/api/v1/documents/upload",
+        headers=admin_headers,
         data={
             "application_id": str(application_id),
             "document_type": "payslip",
@@ -77,8 +83,9 @@ def test_upload_document_successfully(
     application,
     db_session,
     temporary_upload_directory,
+    admin_headers,
 ):
-    response = upload_test_pdf(client, application.id)
+    response = upload_test_pdf(client, application.id, admin_headers)
 
     assert response.status_code == 201
 
@@ -101,9 +108,11 @@ def test_upload_rejects_invalid_extension(
     client,
     application,
     temporary_upload_directory,
+    admin_headers,
 ):
     response = client.post(
         "/api/v1/documents/upload",
+        headers=admin_headers,
         data={
             "application_id": str(application.id),
             "document_type": "payslip",
@@ -125,9 +134,11 @@ def test_upload_rejects_invalid_pdf_signature(
     client,
     application,
     temporary_upload_directory,
+    admin_headers,
 ):
     response = client.post(
         "/api/v1/documents/upload",
+        headers=admin_headers,
         data={
             "application_id": str(application.id),
             "document_type": "payslip",
@@ -149,12 +160,17 @@ def test_upload_rejects_duplicate_document(
     client,
     application,
     temporary_upload_directory,
+    admin_headers,
 ):
-    first_response = upload_test_pdf(client, application.id)
+    first_response = upload_test_pdf(
+        client, application.id, admin_headers
+    )
 
     assert first_response.status_code == 201
 
-    second_response = upload_test_pdf(client, application.id)
+    second_response = upload_test_pdf(
+        client, application.id, admin_headers
+    )
 
     assert second_response.status_code == 409
     assert "already been uploaded" in second_response.json()["detail"]
@@ -163,8 +179,9 @@ def test_upload_rejects_duplicate_document(
 def test_upload_returns_404_for_missing_application(
     client,
     temporary_upload_directory,
+    admin_headers,
 ):
-    response = upload_test_pdf(client, uuid4())
+    response = upload_test_pdf(client, uuid4(), admin_headers)
 
     assert response.status_code == 404
     assert response.json()["detail"] == "Application not found."
@@ -174,9 +191,11 @@ def test_upload_rejects_invalid_document_type(
     client,
     application,
     temporary_upload_directory,
+    admin_headers,
 ):
     response = client.post(
         "/api/v1/documents/upload",
+        headers=admin_headers,
         data={
             "application_id": str(application.id),
             "document_type": "unknown_type",
@@ -198,13 +217,15 @@ def test_get_uploaded_document(
     client,
     application,
     temporary_upload_directory,
+    admin_headers,
 ):
-    created = upload_test_pdf(client, application.id)
+    created = upload_test_pdf(client, application.id, admin_headers)
 
     document_id = created.json()["id"]
 
     response = client.get(
-        f"/api/v1/documents/{document_id}"
+        f"/api/v1/documents/{document_id}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -212,9 +233,10 @@ def test_get_uploaded_document(
     assert response.json()["document_type"] == "payslip"
 
 
-def test_get_document_returns_404_for_missing_id(client):
+def test_get_document_returns_404_for_missing_id(client, admin_headers):
     response = client.get(
-        f"/api/v1/documents/{uuid4()}"
+        f"/api/v1/documents/{uuid4()}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 404
@@ -224,11 +246,13 @@ def test_get_application_documents(
     client,
     application,
     temporary_upload_directory,
+    admin_headers,
 ):
-    created = upload_test_pdf(client, application.id)
+    created = upload_test_pdf(client, application.id, admin_headers)
 
     response = client.get(
-        f"/api/v1/documents/applications/{application.id}/documents"
+        f"/api/v1/documents/applications/{application.id}/documents",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -241,8 +265,9 @@ def test_get_document_extractions(
     application,
     db_session,
     temporary_upload_directory,
+    admin_headers,
 ):
-    created = upload_test_pdf(client, application.id)
+    created = upload_test_pdf(client, application.id, admin_headers)
     document_id = created.json()["id"]
 
     extraction = DocumentExtraction(
@@ -256,7 +281,8 @@ def test_get_document_extractions(
     db_session.commit()
 
     response = client.get(
-        f"/api/v1/documents/{document_id}/extractions"
+        f"/api/v1/documents/{document_id}/extractions",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -270,8 +296,9 @@ def test_get_structured_document_extraction(
     application,
     db_session,
     temporary_upload_directory,
+    admin_headers,
 ):
-    created = upload_test_pdf(client, application.id)
+    created = upload_test_pdf(client, application.id, admin_headers)
     document_id = created.json()["id"]
 
     structured_data = {
@@ -292,7 +319,8 @@ def test_get_structured_document_extraction(
     db_session.commit()
 
     response = client.get(
-        f"/api/v1/documents/{document_id}/structured-extraction"
+        f"/api/v1/documents/{document_id}/structured-extraction",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -308,10 +336,11 @@ def test_process_document_calls_processing_service(
     application,
     monkeypatch,
     temporary_upload_directory,
+    admin_headers,
 ):
     from backend.app.api.v1.routes import documents
 
-    created = upload_test_pdf(client, application.id)
+    created = upload_test_pdf(client, application.id, admin_headers)
     document_id = created.json()["id"]
 
     expected_result = {
@@ -330,16 +359,21 @@ def test_process_document_calls_processing_service(
     )
 
     response = client.post(
-        f"/api/v1/documents/{document_id}/process"
+        f"/api/v1/documents/{document_id}/process",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
     assert response.json() == expected_result
 
 
-def test_process_document_returns_404_for_missing_document(client):
+def test_process_document_returns_404_for_missing_document(
+    client,
+    admin_headers,
+):
     response = client.post(
-        f"/api/v1/documents/{uuid4()}/process"
+        f"/api/v1/documents/{uuid4()}/process",
+        headers=admin_headers,
     )
 
     assert response.status_code == 404

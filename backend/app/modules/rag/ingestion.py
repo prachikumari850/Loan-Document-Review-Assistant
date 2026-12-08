@@ -12,14 +12,12 @@ def ingest_document_pages(
     db: Session,
     document_id: UUID,
     pages: list[tuple[int, str]],
+    commit: bool = True,
 ) -> int:
     """
     Clean document pages, split them into chunks, generate embeddings,
     and save the chunks in PostgreSQL.
     """
-
-    if not pages:
-        raise ValueError("No document pages were provided.")
 
     prepared_chunks = []
     global_chunk_index = 0
@@ -48,7 +46,22 @@ def ingest_document_pages(
             global_chunk_index += 1
 
     if not prepared_chunks:
-        raise ValueError("No readable text was found in the document.")
+        try:
+            db.query(DocumentChunk).filter(
+                DocumentChunk.document_id == document_id
+            ).delete(synchronize_session=False)
+
+            if commit:
+                db.commit()
+            else:
+                db.flush()
+
+            return 0
+
+        except Exception:
+            if commit:
+                db.rollback()
+            raise
 
     # Step 2: Generate embeddings before modifying database records.
     records = []
@@ -73,10 +86,15 @@ def ingest_document_pages(
         ).delete(synchronize_session=False)
 
         db.add_all(records)
-        db.commit()
+
+        if commit:
+            db.commit()
+        else:
+            db.flush()
 
         return len(records)
 
     except Exception:
-        db.rollback()
+        if commit:
+            db.rollback()
         raise

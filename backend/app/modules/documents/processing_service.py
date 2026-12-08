@@ -20,6 +20,7 @@ from backend.app.integrations.ollama import (
     extract_identity_fields,
 )
 from decimal import Decimal, InvalidOperation
+from backend.app.modules.rag.ingestion import ingest_document_pages
 
 def process_document(
     db: Session,
@@ -68,6 +69,19 @@ def process_document(
         document_text = "\n\n".join(
             page["text"] for page in pages
         ).strip()
+
+        rag_pages = [
+            (page["page_number"], page["text"])
+            for page in pages
+            if page["text"].strip()
+        ]
+
+        rag_chunk_count = ingest_document_pages(
+            db=db,
+            document_id=document.id,
+            pages=rag_pages,
+            commit=False,
+        )
 
         document_type = document.document_type.lower()
 
@@ -260,8 +274,6 @@ def process_document(
                 db.add(review_case)
 
         db.commit()
-
-        db.commit()
         db.refresh(document)
 
         return {
@@ -272,6 +284,7 @@ def process_document(
             "total_pages": extraction_result["total_pages"],
             "pages_with_text": extraction_result["pages_with_text"],
             "saved_pages": len(pages),
+            "rag_chunks_created": rag_chunk_count,
             "status": document.status,
             "structured_extraction_status": extraction_status,
             "extraction_method": extraction_method,

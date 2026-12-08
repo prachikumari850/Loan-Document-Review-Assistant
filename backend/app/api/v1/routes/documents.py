@@ -106,38 +106,6 @@ async def upload_document(
             detail="Application not found.",
         )
 
-    if current_user.role == "reviewer":
-        assigned_document = db.execute(
-            select(ReviewCase.id)
-            .outerjoin(
-                VerificationResult,
-                ReviewCase.verification_result_id == VerificationResult.id,
-            )
-            .where(
-                ReviewCase.assigned_reviewer_id == current_user.id,
-                or_(
-                    ReviewCase.document_id.in_(
-                        select(Document.id).where(
-                            Document.application_id == application_id
-                        )
-                    ),
-                    VerificationResult.application_id == application_id,
-                ),
-            )
-            .limit(1)
-        ).scalar_one_or_none()
-
-        if assigned_document is None:
-            raise HTTPException(
-                status_code=status.HTTP_403_FORBIDDEN,
-                detail="You do not have access to documents for this application.",
-            )
-    elif current_user.role not in {"admin", "credit_officer"}:
-        raise HTTPException(
-            status_code=status.HTTP_403_FORBIDDEN,
-            detail="You do not have permission to access these documents.",
-        )
-
     document_type = document_type.strip().lower()
 
     allowed_document_types = {

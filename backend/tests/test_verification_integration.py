@@ -104,6 +104,7 @@ def test_successful_verification_saves_result(
     db_session,
     tmp_path,
     monkeypatch,
+    admin_headers,
 ):
     application, payslip, bank_statement, _ = (
         create_verification_setup(db_session, tmp_path)
@@ -126,6 +127,7 @@ def test_successful_verification_saves_result(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -181,6 +183,7 @@ def test_review_required_verification_creates_review_case(
     db_session,
     tmp_path,
     monkeypatch,
+    admin_headers,
 ):
     application, payslip, bank_statement, _ = (
         create_verification_setup(db_session, tmp_path)
@@ -194,6 +197,7 @@ def test_review_required_verification_creates_review_case(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -226,6 +230,7 @@ def test_failed_verification_creates_review_case(
     db_session,
     tmp_path,
     monkeypatch,
+    admin_headers,
 ):
     _, payslip, bank_statement, _ = (
         create_verification_setup(db_session, tmp_path)
@@ -239,6 +244,7 @@ def test_failed_verification_creates_review_case(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -255,6 +261,7 @@ def test_verification_with_identity_document(
     db_session,
     tmp_path,
     monkeypatch,
+    admin_headers,
 ):
     _, payslip, bank_statement, identity = (
         create_verification_setup(
@@ -278,6 +285,7 @@ def test_verification_with_identity_document(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -291,9 +299,10 @@ def test_verification_with_identity_document(
     )
 
 
-def test_missing_payslip_returns_404(client):
+def test_missing_payslip_returns_404(client, admin_headers):
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(uuid4()),
             "bank_statement_document_id": str(uuid4()),
@@ -308,6 +317,7 @@ def test_missing_bank_statement_returns_404(
     client,
     db_session,
     tmp_path,
+    admin_headers,
 ):
     _, payslip, _, _ = create_verification_setup(
         db_session,
@@ -316,6 +326,7 @@ def test_missing_bank_statement_returns_404(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(uuid4()),
@@ -332,6 +343,7 @@ def test_wrong_payslip_document_type_returns_400(
     client,
     db_session,
     tmp_path,
+    admin_headers,
 ):
     application, _, bank_statement, _ = (
         create_verification_setup(db_session, tmp_path)
@@ -354,6 +366,7 @@ def test_wrong_payslip_document_type_returns_400(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(wrong_document.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -370,6 +383,7 @@ def test_documents_from_different_applications_are_rejected(
     client,
     db_session,
     tmp_path,
+    admin_headers,
 ):
     _, payslip, _, _ = create_verification_setup(
         db_session,
@@ -412,6 +426,7 @@ def test_documents_from_different_applications_are_rejected(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -428,6 +443,7 @@ def test_missing_stored_file_returns_404(
     client,
     db_session,
     tmp_path,
+    admin_headers,
 ):
     _, payslip, bank_statement, _ = create_verification_setup(
         db_session,
@@ -438,6 +454,7 @@ def test_missing_stored_file_returns_404(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -454,6 +471,7 @@ def test_non_pdf_content_type_is_rejected(
     client,
     db_session,
     tmp_path,
+    admin_headers,
 ):
     _, payslip, bank_statement, _ = create_verification_setup(
         db_session,
@@ -465,6 +483,7 @@ def test_non_pdf_content_type_is_rejected(
 
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -477,9 +496,13 @@ def test_non_pdf_content_type_is_rejected(
     )
 
 
-def test_invalid_verification_request_is_rejected(client):
+def test_invalid_verification_request_is_rejected(
+    client,
+    admin_headers,
+):
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(uuid4()),
         },
@@ -490,9 +513,11 @@ def test_invalid_verification_request_is_rejected(client):
 
 def test_extra_request_fields_are_rejected(
     client,
+    admin_headers,
 ):
     response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(uuid4()),
             "bank_statement_document_id": str(uuid4()),
@@ -508,6 +533,7 @@ def test_get_verification_by_id(
     db_session,
     tmp_path,
     monkeypatch,
+    admin_headers,
 ):
     _, payslip, bank_statement, _ = create_verification_setup(
         db_session,
@@ -522,6 +548,7 @@ def test_get_verification_by_id(
 
     create_response = client.post(
         "/api/v1/verification/salary",
+        headers=admin_headers,
         json={
             "payslip_document_id": str(payslip.id),
             "bank_statement_document_id": str(bank_statement.id),
@@ -531,7 +558,8 @@ def test_get_verification_by_id(
     verification_id = create_response.json()["verification_id"]
 
     response = client.get(
-        f"/api/v1/verification/{verification_id}"
+        f"/api/v1/verification/{verification_id}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -539,9 +567,13 @@ def test_get_verification_by_id(
     assert response.json()["overall_status"] == "passed"
 
 
-def test_get_missing_verification_returns_404(client):
+def test_get_missing_verification_returns_404(
+    client,
+    admin_headers,
+):
     response = client.get(
-        f"/api/v1/verification/{uuid4()}"
+        f"/api/v1/verification/{uuid4()}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 404
@@ -555,6 +587,7 @@ def test_get_application_verification_history(
     db_session,
     tmp_path,
     monkeypatch,
+    admin_headers,
 ):
     application, payslip, bank_statement, _ = (
         create_verification_setup(db_session, tmp_path)
@@ -569,6 +602,7 @@ def test_get_application_verification_history(
     for _ in range(2):
         response = client.post(
             "/api/v1/verification/salary",
+            headers=admin_headers,
             json={
                 "payslip_document_id": str(payslip.id),
                 "bank_statement_document_id": str(bank_statement.id),
@@ -577,7 +611,8 @@ def test_get_application_verification_history(
         assert response.status_code == 200
 
     history_response = client.get(
-        f"/api/v1/verification/applications/{application.id}"
+        f"/api/v1/verification/applications/{application.id}",
+        headers=admin_headers,
     )
 
     assert history_response.status_code == 200
@@ -589,9 +624,13 @@ def test_get_application_verification_history(
     assert len(history["verification_history"]) == 2
 
 
-def test_missing_application_history_returns_404(client):
+def test_missing_application_history_returns_404(
+    client,
+    admin_headers,
+):
     response = client.get(
-        f"/api/v1/verification/applications/{uuid4()}"
+        f"/api/v1/verification/applications/{uuid4()}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 404

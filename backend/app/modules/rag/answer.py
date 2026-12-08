@@ -7,6 +7,8 @@ from backend.app.models.verification_result import VerificationResult
 from backend.app.models.user import User
 from backend.app.modules.rag.retrieval import retrieve_relevant_chunks
 from uuid import UUID
+from decimal import Decimal, InvalidOperation
+import re
 
 OLLAMA_BASE_URL = "http://localhost:11434"
 GENERATION_MODEL = "llama3.2:3b"
@@ -99,6 +101,77 @@ def format_value(value) -> str:
         return "Not available in the saved extraction."
 
     return str(value)
+
+
+def build_document_salary_reconciliation_answer(
+    retrieved_chunks: list[dict],
+) -> str | None:
+    """Reconcile salary figures directly from retrieved document evidence."""
+
+    evidence_text = "\n".join(
+        chunk.get("content", "")
+        for chunk in retrieved_chunks
+    )
+
+    patterns = {
+        "gross_salary": (
+            r"(?:gross\s+(?:earnings|salary|pay))"
+            r"\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+(?:\.\d{1,2})?)"
+        ),
+        "total_deductions": (
+            r"(?:total\s+deductions|deductions)"
+            r"\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+(?:\.\d{1,2})?)"
+        ),
+        "net_salary": (
+            r"(?:net\s+salary(?:\s+payable)?|take.home\s+salary)"
+            r"\s*[:\-]?\s*(?:INR|Rs\.?|₹)?\s*([\d,]+(?:\.\d{1,2})?)"
+        ),
+    }
+
+    values = {}
+
+    for field, pattern in patterns.items():
+        match = re.search(pattern, evidence_text, re.IGNORECASE)
+
+        if not match:
+            return None
+
+        try:
+            values[field] = Decimal(match.group(1).replace(",", ""))
+        except InvalidOperation:
+            return None
+
+    gross = values["gross_salary"]
+    deductions = values["total_deductions"]
+    reported_net = values["net_salary"]
+
+    expected_net = gross - deductions
+    difference = reported_net - expected_net
+
+    lines = [
+        "Salary reconciliation based on retrieved document evidence:",
+        f"- Gross salary: INR {gross:,.2f}",
+        f"- Total deductions: INR {deductions:,.2f}",
+        f"- Reported net salary: INR {reported_net:,.2f}",
+        f"- Calculated net salary: INR {expected_net:,.2f}",
+        f"- Difference: INR {difference:,.2f}",
+    ]
+
+    if difference == Decimal("0"):
+        lines.extend([
+            "",
+            "Reconciliation status: PASSED.",
+            "The reported net salary matches gross salary minus deductions.",
+        ])
+    else:
+        lines.extend([
+            "",
+            "Reconciliation status: MISMATCH.",
+            "The reported net salary does not match gross salary minus deductions.",
+            "Manual review is required. The extracted document value has not been changed.",
+        ])
+
+    return "\n".join(lines)
 
 
 def get_financial_question_type(question: str) -> str | None:
@@ -506,6 +579,26 @@ def generate_rag_answer(
         }
         for chunk in retrieved_chunks
     ]
+
+    # Step 3: Reconcile salary figures directly from a
+    # specifically selected document when salary is requested.
+    if (
+        document_id is not None
+        and get_financial_question_type(question)
+        in ("salary", "salary_matching")
+    ):
+        reconciliation_answer = (
+            build_document_salary_reconciliation_answer(
+                retrieved_chunks
+            )
+        )
+
+        if reconciliation_answer:
+            return {
+                "question": question,
+                "answer": reconciliation_answer,
+                "sources": sources,
+            }
     
     # Step 3: Use structured verification only when its
     # required source documents are present in RAG results.

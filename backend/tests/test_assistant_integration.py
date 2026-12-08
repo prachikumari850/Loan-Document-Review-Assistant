@@ -361,3 +361,25 @@ def test_reviewer_can_access_assigned_document(
 
     assert response.status_code == 200
     assert response.json() == expected_result
+
+
+def test_reviewer_cannot_access_unassigned_application(
+    client,
+    db_session,
+    reviewer_headers,
+):
+    document = create_test_document(db_session)
+
+    response = client.post(
+        "/api/v1/assistant/ask",
+        json={
+            "question": "What is the applicant's salary?",
+            "application_id": str(document.application_id),
+        },
+        headers=reviewer_headers,
+    )
+
+    assert response.status_code == 403
+    assert response.json()["detail"] == (
+        "You do not have access to this application."
+    )

@@ -4,9 +4,10 @@ from uuid import uuid4
 from backend.app.models import Applicant, Application
 
 
-def create_test_applicant(client):
+def create_test_applicant(client, admin_headers):
     response = client.post(
         "/api/v1/applicants/",
+        headers=admin_headers,
         json={
             "full_name": "Integration Test Applicant",
             "phone_number": "9999999999",
@@ -18,9 +19,10 @@ def create_test_applicant(client):
     return response.json()
 
 
-def test_create_applicant(client, db_session):
+def test_create_applicant(client, db_session, admin_headers):
     response = client.post(
         "/api/v1/applicants/",
+        headers=admin_headers,
         json={
             "full_name": "Rahul Sharma",
             "phone_number": "9876543210",
@@ -41,39 +43,43 @@ def test_create_applicant(client, db_session):
     assert applicant.full_name == "Rahul Sharma"
 
 
-def test_create_applicant_rejects_invalid_name(client):
+def test_create_applicant_rejects_invalid_name(client, admin_headers):
     response = client.post(
         "/api/v1/applicants/",
+        headers=admin_headers,
         json={"full_name": "A"},
     )
 
     assert response.status_code == 422
 
 
-def test_get_applicant_by_id(client):
-    applicant = create_test_applicant(client)
+def test_get_applicant_by_id(client, admin_headers):
+    applicant = create_test_applicant(client, admin_headers)
 
     response = client.get(
-        f"/api/v1/applicants/{applicant['id']}"
+        f"/api/v1/applicants/{applicant['id']}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
     assert response.json()["full_name"] == "Integration Test Applicant"
 
 
-def test_get_missing_applicant_returns_404(client):
+def test_get_missing_applicant_returns_404(client, admin_headers):
     response = client.get(
-        f"/api/v1/applicants/{uuid4()}"
+        f"/api/v1/applicants/{uuid4()}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 404
 
 
-def test_update_applicant(client, db_session):
-    applicant = create_test_applicant(client)
+def test_update_applicant(client, db_session, admin_headers):
+    applicant = create_test_applicant(client, admin_headers)
 
     response = client.put(
         f"/api/v1/applicants/{applicant['id']}",
+        headers=admin_headers,
         json={"full_name": "Updated Test Applicant"},
     )
 
@@ -88,11 +94,12 @@ def test_update_applicant(client, db_session):
     assert updated_applicant.full_name == "Updated Test Applicant"
 
 
-def test_create_application(client, db_session):
-    applicant = create_test_applicant(client)
+def test_create_application(client, db_session, admin_headers):
+    applicant = create_test_applicant(client, admin_headers)
 
     response = client.post(
         "/api/v1/applications/",
+        headers=admin_headers,
         json={
             "applicant_id": applicant["id"],
             "loan_type": "Personal Loan",
@@ -116,9 +123,12 @@ def test_create_application(client, db_session):
     assert application.requested_amount == Decimal("250000.00")
 
 
-def test_create_application_with_missing_applicant_returns_404(client):
+def test_create_application_with_missing_applicant_returns_404(
+    client, admin_headers
+):
     response = client.post(
         "/api/v1/applications/",
+        headers=admin_headers,
         json={
             "applicant_id": str(uuid4()),
             "loan_type": "Personal Loan",
@@ -130,11 +140,12 @@ def test_create_application_with_missing_applicant_returns_404(client):
     assert response.json()["detail"] == "Applicant not found"
 
 
-def test_create_application_rejects_zero_amount(client):
-    applicant = create_test_applicant(client)
+def test_create_application_rejects_zero_amount(client, admin_headers):
+    applicant = create_test_applicant(client, admin_headers)
 
     response = client.post(
         "/api/v1/applications/",
+        headers=admin_headers,
         json={
             "applicant_id": applicant["id"],
             "loan_type": "Personal Loan",
@@ -145,11 +156,12 @@ def test_create_application_rejects_zero_amount(client):
     assert response.status_code == 422
 
 
-def test_get_application_by_id(client):
-    applicant = create_test_applicant(client)
+def test_get_application_by_id(client, admin_headers):
+    applicant = create_test_applicant(client, admin_headers)
 
     created = client.post(
         "/api/v1/applications/",
+        headers=admin_headers,
         json={
             "applicant_id": applicant["id"],
             "loan_type": "Home Loan",
@@ -160,7 +172,8 @@ def test_get_application_by_id(client):
     application_id = created.json()["id"]
 
     response = client.get(
-        f"/api/v1/applications/{application_id}"
+        f"/api/v1/applications/{application_id}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 200
@@ -168,11 +181,12 @@ def test_get_application_by_id(client):
     assert Decimal(response.json()["requested_amount"]) == Decimal("1500000.00")
 
 
-def test_update_application(client, db_session):
-    applicant = create_test_applicant(client)
+def test_update_application(client, db_session, admin_headers):
+    applicant = create_test_applicant(client, admin_headers)
 
     created = client.post(
         "/api/v1/applications/",
+        headers=admin_headers,
         json={
             "applicant_id": applicant["id"],
             "loan_type": "Personal Loan",
@@ -184,6 +198,7 @@ def test_update_application(client, db_session):
 
     response = client.put(
         f"/api/v1/applications/{application_id}",
+        headers=admin_headers,
         json={
             "loan_type": "Business Loan",
             "requested_amount": "300000.00",
@@ -200,9 +215,10 @@ def test_update_application(client, db_session):
     assert application.requested_amount == Decimal("300000.00")
 
 
-def test_get_missing_application_returns_404(client):
+def test_get_missing_application_returns_404(client, admin_headers):
     response = client.get(
-        f"/api/v1/applications/{uuid4()}"
+        f"/api/v1/applications/{uuid4()}",
+        headers=admin_headers,
     )
 
     assert response.status_code == 404
