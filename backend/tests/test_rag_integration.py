@@ -11,6 +11,13 @@ from backend.app.models.verification_result import VerificationResult
 from backend.app.modules.rag.answer import (
     build_document_salary_reconciliation_answer,
 )
+from backend.app.modules.rag.answer import (
+    build_application_salary_reconciliation_answer,
+)
+from types import SimpleNamespace
+from uuid import UUID
+
+from backend.app.modules.rag import answer as rag_answer
 
 def create_test_document(
     db_session,
@@ -637,3 +644,261 @@ def test_document_salary_reconciliation_returns_none_when_value_missing():
     )
 
     assert answer is None
+
+def test_application_salary_reconciliation_checks_each_payslip_separately():
+    retrieved_chunks = [
+        {
+            "document_id": "doc1",
+            "document_type": "payslip",
+            "original_filename": "payslip_1.pdf",
+            "content": (
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00\n"
+                "Net salary payable: INR 60,000.00"
+            ),
+        },
+        {
+            "document_id": "doc2",
+            "document_type": "payslip",
+            "original_filename": "payslip_2.pdf",
+            "content": (
+                "Gross earnings: INR 50,000.00\n"
+                "Total deductions: INR 5,000.00\n"
+                "Net salary payable: INR 45,000.00"
+            ),
+        },
+    ]
+
+    answer = build_application_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is not None
+    assert "payslip_1.pdf" in answer
+    assert "payslip_2.pdf" in answer
+    assert "Reconciliation status: MISMATCH." in answer
+    assert "Reconciliation status: PASSED." in answer
+
+
+def test_application_salary_reconciliation_marks_missing_values_incomplete():
+    retrieved_chunks = [
+        {
+            "document_id": "doc1",
+            "document_type": "payslip",
+            "original_filename": "incomplete_payslip.pdf",
+            "content": (
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00"
+            ),
+        }
+    ]
+
+    answer = build_application_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is not None
+    assert "incomplete_payslip.pdf" in answer
+    assert "Reconciliation status: INCOMPLETE." in answer
+
+
+def test_application_salary_reconciliation_returns_none_without_payslips():
+    retrieved_chunks = [
+        {
+            "document_id": "doc3",
+            "document_type": "bank_statement",
+            "original_filename": "bank_statement.pdf",
+            "content": "Salary credited: INR 58,500.00",
+        }
+    ]
+
+    answer = build_application_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is None
+
+
+def test_application_salary_reconciliation_ignores_bank_statements():
+    retrieved_chunks = [
+        {
+            "document_id": "doc1",
+            "document_type": "payslip",
+            "original_filename": "payslip.pdf",
+            "content": (
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00\n"
+                "Net salary payable: INR 58,500.00"
+            ),
+        },
+        {
+            "document_id": "doc2",
+            "document_type": "bank_statement",
+            "original_filename": "bank_statement.pdf",
+            "content": "Salary credited: INR 58,500.00",
+        },
+    ]
+
+    answer = build_application_salary_reconciliation_answer(
+        retrieved_chunks
+    )
+
+    assert answer is not None
+    assert "payslip.pdf" in answer
+    assert "bank_statement.pdf" not in answer
+
+
+def test_generate_rag_answer_reconciles_each_application_payslip(
+    monkeypatch,
+):
+    retrieved_chunks = [
+        {
+            "document_id": "doc1",
+            "document_type": "payslip",
+            "original_filename": "payslip_1.pdf",
+            "chunk_id": "chunk1",
+            "chunk_index": 0,
+            "page_number": 1,
+            "content": (
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00\n"
+                "Net salary payable: INR 60,000.00"
+            ),
+            "similarity_score": 0.95,
+        },
+        {
+            "document_id": "doc2",
+            "document_type": "payslip",
+            "original_filename": "payslip_2.pdf",
+            "chunk_id": "chunk2",
+            "chunk_index": 0,
+            "page_number": 1,
+            "content": (
+                "Gross earnings: INR 50,000.00\n"
+                "Total deductions: INR 5,000.00\n"
+                "Net salary payable: INR 45,000.00"
+            ),
+            "similarity_score": 0.90,
+        },
+    ]
+
+    monkeypatch.setattr(
+        rag_answer,
+        "retrieve_relevant_chunks",
+        lambda **kwargs: retrieved_chunks,
+    )
+
+    def unexpected_verification_call(**kwargs):
+        raise AssertionError(
+            "Payslip arithmetic should return before structured verification."
+        )
+
+    monkeypatch.setattr(
+        rag_answer,
+        "get_verification_for_sources",
+        unexpected_verification_call,
+    )
+
+    result = rag_answer.generate_rag_answer(
+        db=None,
+        question=(
+            "Please reconcile gross salary, deductions, "
+            "and net salary for this application."
+        ),
+        application_id=UUID(
+            "0c1b41dc-6d5f-4008-8548-dc4a48b677a6"
+        ),
+    )
+
+    assert "payslip_1.pdf" in result["answer"]
+    assert "payslip_2.pdf" in result["answer"]
+    assert "Reconciliation status: MISMATCH." in result["answer"]
+    assert "Reconciliation status: PASSED." in result["answer"]
+    assert len(result["sources"]) == 2
+
+
+def test_generate_rag_answer_uses_bank_verification_for_salary_credits(
+    monkeypatch,
+):
+    payslip_id = UUID("11111111-1111-1111-1111-111111111111")
+    bank_id = UUID("22222222-2222-2222-2222-222222222222")
+
+    retrieved_chunks = [
+        {
+            "document_id": payslip_id,
+            "document_type": "payslip",
+            "original_filename": "payslip.pdf",
+            "chunk_id": UUID("33333333-3333-3333-3333-333333333333"),
+            "chunk_index": 0,
+            "page_number": 1,
+            "content": (
+                "Gross earnings: INR 70,000.00\n"
+                "Total deductions: INR 11,500.00\n"
+                "Net salary payable: INR 58,500.00"
+            ),
+            "similarity_score": 0.95,
+        },
+        {
+            "document_id": bank_id,
+            "document_type": "bank_statement",
+            "original_filename": "bank_statement.pdf",
+            "chunk_id": UUID("44444444-4444-4444-4444-444444444444"),
+            "chunk_index": 0,
+            "page_number": 1,
+            "content": "Salary credited: INR 58,500.00",
+            "similarity_score": 0.90,
+        },
+    ]
+
+    verification_record = SimpleNamespace(
+        id=UUID("55555555-5555-5555-5555-555555555555"),
+        result_data={"verification": {}},
+        overall_status="passed",
+        bank_statement_document_id=bank_id,
+    )
+
+    monkeypatch.setattr(
+        rag_answer,
+        "retrieve_relevant_chunks",
+        lambda **kwargs: retrieved_chunks,
+    )
+
+    def unexpected_payslip_reconciliation(chunks):
+        raise AssertionError(
+            "Bank-credit questions must not use payslip-only reconciliation."
+        )
+
+    monkeypatch.setattr(
+        rag_answer,
+        "build_application_salary_reconciliation_answer",
+        unexpected_payslip_reconciliation,
+    )
+
+    def fake_get_verification(**kwargs):
+        assert payslip_id in kwargs["source_document_ids"]
+        assert bank_id in kwargs["source_document_ids"]
+        return verification_record
+
+    monkeypatch.setattr(
+        rag_answer,
+        "get_verification_for_sources",
+        fake_get_verification,
+    )
+
+    monkeypatch.setattr(
+        rag_answer,
+        "build_financial_answer",
+        lambda **kwargs: "BANK_VERIFICATION_PATH_USED",
+    )
+
+    result = rag_answer.generate_rag_answer(
+        db=None,
+        question="Does my salary match the amount credited in my bank?",
+        application_id=UUID(
+            "0c1b41dc-6d5f-4008-8548-dc4a48b677a6"
+        ),
+    )
+
+    assert result["answer"] == "BANK_VERIFICATION_PATH_USED"
+    assert result["verification_id"] == str(verification_record.id)
+    assert result["verification_status"] == "passed"

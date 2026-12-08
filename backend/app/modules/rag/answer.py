@@ -174,6 +174,61 @@ def build_document_salary_reconciliation_answer(
     return "\n".join(lines)
 
 
+def build_application_salary_reconciliation_answer(
+    retrieved_chunks: list[dict],
+) -> str | None:
+    """Reconcile salary figures separately for each retrieved payslip."""
+
+    payslips = {}
+
+    for chunk in retrieved_chunks:
+        if chunk.get("document_type") != "payslip":
+            continue
+
+        document_id = chunk.get("document_id")
+
+        if not document_id:
+            continue
+
+        if document_id not in payslips:
+            payslips[document_id] = {
+                "file_name": chunk.get(
+                    "original_filename",
+                    "Unknown payslip",
+                ),
+                "chunks": [],
+            }
+
+        payslips[document_id]["chunks"].append(chunk)
+
+    if not payslips:
+        return None
+
+    results = []
+
+    for payslip in payslips.values():
+        file_name = payslip["file_name"]
+
+        reconciliation = build_document_salary_reconciliation_answer(
+            payslip["chunks"]
+        )
+
+        if reconciliation:
+            results.append(
+                f"Payslip: {file_name}\n{reconciliation}"
+            )
+        else:
+            results.append(
+                f"Payslip: {file_name}\n"
+                "Reconciliation status: INCOMPLETE.\n"
+                "The retrieved evidence does not contain all three "
+                "required values: gross salary, total deductions, "
+                "and reported net salary."
+            )
+
+    return "\n\n" + "\n\n".join(results)
+
+
 def get_financial_question_type(question: str) -> str | None:
     """Identify which structured financial data a question needs."""
 
@@ -599,6 +654,50 @@ def generate_rag_answer(
                 "answer": reconciliation_answer,
                 "sources": sources,
             }
+
+    # Reconcile each payslip separately for application-level
+    # salary calculation questions.
+    normalized_question = question.casefold()
+
+    is_bank_related_question = any(
+        keyword in normalized_question
+        for keyword in (
+            "bank",
+            "credit",
+            "credited",
+            "received in bank",
+        )
+    )
+
+    is_salary_calculation_question = (
+        "reconcil" in normalized_question
+        or (
+            "gross" in normalized_question
+            and "deduction" in normalized_question
+            and "net" in normalized_question
+        )
+    )
+
+    if (
+        application_id is not None
+        and get_financial_question_type(question)
+        in ("salary", "salary_matching")
+        and is_salary_calculation_question
+        and not is_bank_related_question
+    ):
+        reconciliation_answer = (
+            build_application_salary_reconciliation_answer(
+                retrieved_chunks
+            )
+        )
+
+        if reconciliation_answer:
+            return {
+                "question": question,
+                "answer": reconciliation_answer,
+                "sources": sources,
+            }
+
     
     # Step 3: Use structured verification only when its
     # required source documents are present in RAG results.
