@@ -1,30 +1,11 @@
-# Loan Document Review Assistant
+**Project: AI-Based Loan Document Review Assistant**
 
-An AI-assisted loan document review application built using Python, FastAPI, PostgreSQL, Ollama, RAG and MCP.
+The main purpose of my project is to simplify and partially automate the loan document verification process.
 
-## Project Goals
+In traditional loan processing, employees manually read salary slips, bank statements and identity documents to verify applicant information. This process can be time-consuming and prone to human errors.
 
-- Upload loan-related documents.
-- Extract information from PDF files.
-- Perform OCR on scanned documents.
-- Extract structured information using an LLM.
-- Verify information across documents.
-- Identify inconsistencies and missing information.
-- Answer loan policy questions using RAG.
-- Support credit officers in reviewing applications.
+My system uses OCR and Large Language Models to extract information from uploaded documents. It performs checks such as salary reconciliation, bank salary matching and identity verification. It also uses Retrieval-Augmented Generation (RAG) to allow reviewers to ask questions about documents and receive answers supported by extracted evidence.
 
-## Technology Stack
+The system provides role-based access for Admins, Credit Officers and Reviewers. Reviewers can access assigned cases, examine flagged issues and record their findings.
 
-- Python
-- FastAPI
-- PostgreSQL
-- pgvector
-- Ollama
-- Streamlit
-- MCP
-- Docker
-- Redis and Celery
-
-## Project Status
-
-Development in progress.
+The goal is not to replace human loan officers but to reduce manual effort, improve consistency and help them make more informed decisions.
