@@ -258,6 +258,13 @@ assistant_page = st.Page(
     icon=":material/smart_toy:",
 )
 
+# Define pages available only to Admin.
+user_management_page = st.Page(
+    "pages/6_User_Management.py",
+    title="User Management",
+    icon=":material/manage_accounts:",
+)
+
 # Define pages available to Admin and Credit Officer.
 applicants_page = st.Page(
     "pages/1_Applicants.py",
@@ -287,6 +294,9 @@ if current_role == "admin":
             documents_page,
             reviews_page,
             assistant_page,
+        ],
+        "Administration": [
+            user_management_page,
         ],
     }
 
