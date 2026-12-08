@@ -2,12 +2,9 @@ import streamlit as st
 
 from frontend.services.api_client import get, post, APIError
 
+from frontend.services.auth import require_auth
 
-st.set_page_config(
-    page_title="RAG Assistant",
-    page_icon="🤖",
-    layout="wide",
-)
+require_auth(["admin", "credit_officer", "reviewer"])
 
 st.markdown(
     """

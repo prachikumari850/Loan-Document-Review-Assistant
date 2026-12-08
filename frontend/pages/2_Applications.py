@@ -11,14 +11,9 @@ from frontend.services.api_client import (
     APIError,
 )
 
+from frontend.services.auth import require_auth
 
-st.set_page_config(
-    page_title="Applications | Loan Review Assistant",
-    page_icon="📋",
-    layout="wide",
-)
-
-
+require_auth(["admin", "credit_officer"])
 
 st.markdown(
     """

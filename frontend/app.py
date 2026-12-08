@@ -166,7 +166,6 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-
 def show_login():
     st.markdown(
         """
@@ -236,60 +235,93 @@ if not is_authenticated():
     st.stop()
 
 
-def load_dashboard_data():
-    applicants = get("/api/v1/applicants/")
-    applications = get("/api/v1/applications/")
-    documents = get("/api/v1/documents/")
-    pending_reviews = get("/api/v1/reviews/pending")
+current_user = get_current_user()
+current_role = current_user.get("role")
 
-    if not isinstance(applicants, list):
-        raise ValueError("Unexpected applicants response.")
+# Define pages available to every authenticated user.
+dashboard_page = st.Page(
+    "pages/0_Dashboard.py",
+    title="Dashboard",
+    icon=":material/dashboard:",
+    default=True,
+)
 
-    if not isinstance(applications, list):
-        raise ValueError("Unexpected applications response.")
+reviews_page = st.Page(
+    "pages/4_Reviews.py",
+    title="Reviews",
+    icon=":material/rate_review:",
+)
 
-    if not isinstance(documents, list):
-        raise ValueError("Unexpected documents response.")
+assistant_page = st.Page(
+    "pages/5_Assistant.py",
+    title="AI Assistant",
+    icon=":material/smart_toy:",
+)
 
-    if not isinstance(pending_reviews, dict):
-        raise ValueError("Unexpected pending reviews response.")
+# Define pages available to Admin and Credit Officer.
+applicants_page = st.Page(
+    "pages/1_Applicants.py",
+    title="Applicants",
+    icon=":material/group:",
+)
 
-    return {
-        "applicants": applicants,
-        "applications": applications,
-        "documents": documents,
-        "pending_reviews": pending_reviews,
+applications_page = st.Page(
+    "pages/2_Applications.py",
+    title="Applications",
+    icon=":material/description:",
+)
+
+documents_page = st.Page(
+    "pages/3_Documents.py",
+    title="Documents",
+    icon=":material/folder:",
+)
+
+# Build navigation according to the authenticated role.
+if current_role == "admin":
+    navigation_pages = {
+        "Workspace": [
+            dashboard_page,
+            applicants_page,
+            applications_page,
+            documents_page,
+            reviews_page,
+            assistant_page,
+        ],
     }
 
-
-def show_status_chart(title, records):
-    st.markdown(
-        f'<div class="section-heading">{title}</div>',
-        unsafe_allow_html=True,
-    )
-
-    if not records:
-        st.info("No records available.")
-        return
-
-    statuses = Counter(
-        record.get("status") or "Unknown"
-        for record in records
-    )
-
-    chart_data = {
-        "Status": list(statuses.keys()),
-        "Count": list(statuses.values()),
+elif current_role == "credit_officer":
+    navigation_pages = {
+        "Workspace": [
+            dashboard_page,
+            applicants_page,
+            applications_page,
+            documents_page,
+            reviews_page,
+            assistant_page,
+        ],
     }
 
-    st.bar_chart(
-        chart_data,
-        x="Status",
-        y="Count",
-        horizontal=True,
-    )
+elif current_role == "reviewer":
+    navigation_pages = {
+        "My Workspace": [
+            dashboard_page,
+            reviews_page,
+            assistant_page,
+        ],
+    }
 
+else:
+    st.error("Your account has an unsupported role.")
+    st.stop()
 
+# Create Streamlit's central navigation.
+pg = st.navigation(
+    navigation_pages,
+    position="sidebar",
+)
+
+# Sidebar branding and account information.
 with st.sidebar:
     st.markdown(
         '<div class="sidebar-brand">Loan Review</div>',
@@ -305,21 +337,15 @@ with st.sidebar:
 
     st.divider()
 
-    st.markdown("### Navigation")
-    st.radio(
-        "Main navigation",
-        ["Dashboard"],
-        index=0,
-        label_visibility="collapsed",
+    st.caption("SIGNED IN AS")
+
+    st.markdown(
+        f"**{current_user.get('full_name', 'User')}**"
     )
 
-    st.divider()
-
-    current_user = get_current_user()
-
-    st.caption("SIGNED IN AS")
-    st.markdown(f"**{current_user.get('full_name', 'User')}**")
-    st.caption(current_user.get("role", "").replace("_", " ").title())
+    st.caption(
+        current_role.replace("_", " ").title()
+    )
 
     if st.button("Logout", use_container_width=True):
         logout()
@@ -335,165 +361,5 @@ with st.sidebar:
     st.caption("Backend")
     st.markdown("FastAPI · Connected")
 
-
-st.markdown(
-    """
-    <div class="dashboard-header">
-        <div class="dashboard-title">Dashboard Overview</div>
-        <div class="dashboard-subtitle">
-            Monitor applications, documents, verification,
-            and credit officer reviews.
-        </div>
-    </div>
-    """,
-    unsafe_allow_html=True,
-)
-
-
-header_col1, header_col2 = st.columns([5, 1])
-
-with header_col2:
-    refresh = st.button(
-        "↻ Refresh",
-        use_container_width=True,
-    )
-
-if refresh:
-    st.rerun()
-
-
-try:
-    data = load_dashboard_data()
-
-    applicants = data["applicants"]
-    applications = data["applications"]
-    documents = data["documents"]
-    pending_reviews = data["pending_reviews"]
-
-    total_pending_reviews = pending_reviews.get(
-        "total_pending",
-        0,
-    )
-
-    if not isinstance(total_pending_reviews, int):
-        total_pending_reviews = 0
-
-    st.markdown(
-        '<div class="section-heading">Key Metrics</div>',
-        unsafe_allow_html=True,
-    )
-
-    
-    metrics = [
-        ("Total Applicants", len(applicants), "👥", "#A5D8FA"),
-        ("Total Applications", len(applications), "📋", "#C4B5FD"),
-        ("Total Documents", len(documents), "📁", "#A7E8C2"),
-        ("Pending Reviews", total_pending_reviews, "🔔", "#F7A8C4"),
-    ]
-
-    for start in range(0, len(metrics), 2):
-        metric_columns = st.columns(2)
-
-        for column, (label, value, icon, accent) in zip(
-            metric_columns,
-            metrics[start:start + 2],
-        ):
-            with column:
-                st.markdown(
-                    f"""
-                    <div class="metric-card"
-                         style="--accent: {accent};">
-                        <div class="metric-icon">{icon}</div>
-                        <div class="metric-label">{label}</div>
-                        <div class="metric-value">{value}</div>
-                    </div>
-                    """,
-                    unsafe_allow_html=True,
-                )
-
-
-    st.divider()
-
-    with st.container(border=True):
-        show_status_chart(
-            "Application Status",
-            applications,
-        )
-
-    with st.container(border=True):
-        show_status_chart(
-            "Document Processing Status",
-            documents,
-        )
-
-    st.divider()
-
-    st.markdown(
-        '<div class="section-heading">'
-        'Pending Credit Officer Reviews'
-        '</div>',
-        unsafe_allow_html=True,
-    )
-
-    reviews = pending_reviews.get("reviews", [])
-
-    if reviews:
-        for review in reviews:
-            with st.container(border=True):
-                review_col1, review_col2 = st.columns([4, 1])
-
-                with review_col1:
-                    st.markdown(
-                        f'<div class="review-title">'
-                        f'{review.get("assigned_reviewer") or "Unassigned"}'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                    st.markdown(
-                        f'<div class="review-detail">'
-                        f'Application: {review.get("application_id", "N/A")}'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                    st.markdown(
-                        f'<div class="review-detail">'
-                        f'Review status: '
-                        f'{review.get("review_status", "N/A")}'
-                        f' &nbsp; | &nbsp; Verification: '
-                        f'{review.get("overall_status", "N/A")}'
-                        f'</div>',
-                        unsafe_allow_html=True,
-                    )
-
-                with review_col2:
-                    st.write("")
-                    review_status = str(
-                        review.get("review_status", "pending")
-                    ).lower()
-
-                    if review_status == "pending":
-                        st.warning("Pending")
-                    elif review_status == "approved":
-                        st.success("Approved")
-                    elif review_status == "rejected":
-                        st.error("Rejected")
-                    else:
-                        st.info(review_status.title())
-    else:
-        st.success("There are no pending reviews.")
-
-    st.divider()
-
-    st.caption(
-        "Loan Document Review Assistant · Live data from FastAPI"
-    )
-
-except APIError as error:
-    st.error(str(error))
-
-except (ValueError, TypeError, AttributeError) as error:
-    st.error(
-        f"Unable to display dashboard data: {error}"
-    )
+# Execute the selected page.
+pg.run()
