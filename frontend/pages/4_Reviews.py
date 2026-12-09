@@ -740,7 +740,8 @@ try:
 except APIError as error:
     st.error(str(error))
 
-except (ValueError, TypeError, AttributeError, KeyError) as error:
+except (ValueError, TypeError, AttributeError, KeyError):
     st.error(
-        f"Unable to display review information: {error}"
+        "We couldn't display the review information. "
+        "Please refresh the page and try again."
     )

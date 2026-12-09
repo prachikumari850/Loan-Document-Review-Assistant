@@ -618,7 +618,8 @@ try:
 except APIError as error:
     st.error(str(error))
 
-except (ValueError, TypeError, AttributeError) as error:
+except (ValueError, TypeError, AttributeError):
     st.error(
-        f"Unable to load applications: {error}"
+        "We couldn't load the applications. "
+        "Please refresh the page and try again."
     )

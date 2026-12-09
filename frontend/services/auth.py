@@ -26,6 +26,12 @@ def login(email: str, password: str):
 
 
 def logout():
+    # Clear all account-specific AI chat histories.
+    for key in list(st.session_state.keys()):
+        if key.startswith("rag_chat_history_"):
+            st.session_state.pop(key, None)
+
+    # Clear authentication data.
     st.session_state.pop("access_token", None)
     st.session_state.pop("current_user", None)
 

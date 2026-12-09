@@ -418,7 +418,8 @@ try:
 except APIError as error:
     st.error(str(error))
 
-except (ValueError, TypeError, AttributeError) as error:
+except (ValueError, TypeError, AttributeError):
     st.error(
-        f"Unable to display dashboard data: {error}"
+        "We couldn't display the dashboard data. "
+        "Please refresh the page and try again."
     )

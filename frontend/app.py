@@ -14,9 +14,27 @@ st.set_page_config(
     page_title="Loan Review Assistant",
     page_icon="🏦",
     layout="wide",
-    initial_sidebar_state="expanded",
+    initial_sidebar_state=(
+        "expanded" if is_authenticated() else "collapsed"
+    ),
 )
 
+# Hide sidebar immediately for logged-out users.
+if not is_authenticated():
+    st.markdown(
+        """
+        <style>
+        [data-testid="stSidebar"] {
+            display: none !important;
+        }
+
+        [data-testid="collapsedControl"] {
+            display: none !important;
+        }
+        </style>
+        """,
+        unsafe_allow_html=True,
+    )
 
 st.markdown(
     """
@@ -216,24 +234,8 @@ def show_login():
 
 
 if not is_authenticated():
-    st.markdown(
-        """
-        <style>
-        [data-testid="stSidebar"] {
-            display: none;
-        }
-
-        [data-testid="collapsedControl"] {
-            display: none;
-        }
-        </style>
-        """,
-        unsafe_allow_html=True,
-    )
-
     show_login()
     st.stop()
-
 
 current_user = get_current_user()
 current_role = current_user.get("role")

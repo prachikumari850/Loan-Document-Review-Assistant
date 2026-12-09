@@ -15,6 +15,37 @@ REQUEST_TIMEOUT = 30
 class APIError(Exception):
     pass
 
+def get_friendly_error_message(status_code: int, endpoint: str) -> str:
+
+    # Login-specific error
+    if status_code == 401:
+        if endpoint.rstrip("/") == "/api/v1/auth/login":
+            return "Email or password is incorrect."
+
+        return "Your session has expired. Please log in again."
+
+    error_messages = {
+        400: "The request could not be processed. Please check your information.",
+        403: "You don't have permission to perform this action.",
+        404: "The requested information could not be found.",
+        409: "This record already exists or conflicts with existing information.",
+        413: "The uploaded file is too large. Please choose a smaller file.",
+        415: "This file format is not supported.",
+        422: "Please check the information you entered and try again.",
+        429: "Too many requests. Please wait a moment and try again.",
+        500: "Something went wrong on our server. Please try again later.",
+        502: "The server is temporarily unavailable. Please try again.",
+        503: "The service is temporarily unavailable. Please try again later.",
+        504: "The server took too long to respond. Please try again.",
+    }
+
+    if status_code in error_messages:
+        return error_messages[status_code]
+
+    if status_code >= 500:
+        return "A server error occurred. Please try again later."
+
+    return "We couldn't complete your request. Please try again."
 
 def request_api(
     method: str,
@@ -49,27 +80,21 @@ def request_api(
 
     except requests.exceptions.ConnectionError:
         raise APIError(
-            "Cannot connect to the FastAPI backend. "
-            "Make sure the backend server is running."
+            "Unable to connect to the service. Please try again shortly."
         )
 
     except requests.exceptions.Timeout:
         raise APIError(
-            f"The backend request timed out after {timeout} seconds."
+            "This is taking longer than expected. Please try again."
         )
 
     except requests.exceptions.HTTPError as error:
-        try:
-            detail = response.json().get(
-                "detail",
-                response.text,
-            )
-        except ValueError:
-            detail = response.text
+        message = get_friendly_error_message(
+            response.status_code,
+            endpoint,
+        )
 
-        raise APIError(
-            f"API Error ({response.status_code}): {detail}"
-        ) from error
+        raise APIError(message) from error
 
 
 def get(endpoint: str, **kwargs):

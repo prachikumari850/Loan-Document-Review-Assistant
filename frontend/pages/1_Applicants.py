@@ -471,5 +471,8 @@ try:
 except APIError as error:
     st.error(str(error))
 
-except (ValueError, TypeError, AttributeError) as error:
-    st.error(f"Unable to load applicants: {error}")
+except (ValueError, TypeError, AttributeError):
+    st.error(
+        "We couldn't load the applicants. "
+        "Please refresh the page and try again."
+    )

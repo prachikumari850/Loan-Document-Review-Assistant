@@ -300,14 +300,18 @@ try:
 
     st.markdown("### Ask a Question")
 
-    if "rag_chat_history" not in st.session_state:
-        st.session_state.rag_chat_history = []
+    # Keep chat history separate for each logged-in user.
+    user_id = current_user.get("id")
+    chat_history_key = f"rag_chat_history_{user_id}"
+
+    if chat_history_key not in st.session_state:
+        st.session_state[chat_history_key] = []
 
     if st.button("Clear Chat"):
-        st.session_state.rag_chat_history = []
+        st.session_state[chat_history_key] = []
         st.rerun()
 
-    for message in st.session_state.rag_chat_history:
+    for message in st.session_state[chat_history_key]:
         with st.chat_message(message["role"]):
             st.markdown(message["content"])
 
@@ -324,7 +328,7 @@ try:
     )
 
     if question:
-        st.session_state.rag_chat_history.append(
+        st.session_state[chat_history_key].append(
             {
                 "role": "user",
                 "content": question,
@@ -365,7 +369,7 @@ try:
                     else:
                         st.info("No supporting sources were returned.")
 
-                    st.session_state.rag_chat_history.append(
+                    st.session_state[chat_history_key].append(
                         {
                             "role": "assistant",
                             "content": answer,
@@ -376,13 +380,17 @@ try:
                 except APIError as error:
                     st.error(str(error))
 
-                except (ValueError, TypeError, AttributeError) as error:
+                except (ValueError, TypeError, AttributeError):
                     st.error(
-                        f"Unable to process the question: {error}"
+                        "We couldn't process your question. "
+                        "Please try again or contact support if the problem continues."
                     )
 
 except APIError as error:
     st.error(str(error))
 
-except (ValueError, TypeError, AttributeError) as error:
-    st.error(f"Unable to load assistant data: {error}")
+except (ValueError, TypeError, AttributeError):
+    st.error(
+        "We couldn't load the AI Assistant. "
+        "Please refresh the page and try again."
+    )
