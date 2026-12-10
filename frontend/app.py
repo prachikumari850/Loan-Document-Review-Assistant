@@ -36,86 +36,144 @@ if not is_authenticated():
         unsafe_allow_html=True,
     )
 
+
 st.markdown(
     """
     <style>
+    /* =========================================
+       GLOBAL THEME
+    ========================================= */
+
+    :root {
+        --primary: #7047EB;
+        --primary-dark: #5934CE;
+        --navy: #142B55;
+        --navy-light: #203D70;
+        --background: #F5F7FC;
+        --surface: #FFFFFF;
+        --text: #172B4D;
+        --muted: #75829A;
+        --border: #E4E9F3;
+        --success: #16A36A;
+        --warning: #F2A93B;
+        --danger: #E94B68;
+        --cyan: #27B9D6;
+    }
+
     .stApp {
-        background: #F6F7FC;
+        background: var(--background);
+        color: var(--text);
     }
 
     .main .block-container {
-        padding: 2rem 2.2rem 3rem;
         max-width: 1600px;
+        padding: 2rem 2.3rem 3rem;
     }
 
+    /* =========================================
+       SIDEBAR
+    ========================================= */
+
     [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #172B4D 0%, #253B61 100%);
-        border-right: 1px solid #344C70;
+        background: linear-gradient(
+            180deg,
+            #142B55 0%,
+            #203D70 100%
+        );
+        border-right: 1px solid #294675;
     }
 
     [data-testid="stSidebar"] * {
         color: #FFFFFF;
     }
 
-    [data-testid="stSidebar"] [data-testid="stRadio"] label {
-        color: #E8EAF8;
-    }
-
-    [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] {
-        gap: 8px;
-    }
-
-    [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
-        background: #E85D91;
-        border-radius: 9px;
-        padding: 8px;
-    }
-
-    .sidebar-brand {
+    [data-testid="stSidebar"] .sidebar-brand {
         font-size: 23px;
         font-weight: 800;
-        color: #FFFFFF;
-        padding: 12px 0 4px;
+        letter-spacing: -0.5px;
+        padding: 12px 0 5px;
     }
 
-    .sidebar-caption {
-        color: #C4D0E5;
+    [data-testid="stSidebar"] .sidebar-caption {
+        color: #B9C9E5;
         font-size: 12px;
-        margin-bottom: 25px;
+        margin-bottom: 22px;
     }
+
+    [data-testid="stSidebarNav"] {
+        padding-top: 12px;
+    }
+
+    [data-testid="stSidebarNavLink"] {
+        border-radius: 9px;
+        padding: 9px 12px;
+        margin: 3px 0;
+        transition: background 0.2s ease;
+    }
+
+    [data-testid="stSidebarNavLink"]:hover {
+        background: rgba(255, 255, 255, 0.12);
+    }
+
+    [data-testid="stSidebarNavLink"][aria-current="page"] {
+        background: linear-gradient(
+            90deg,
+            #7047EB,
+            #8965F2
+        );
+        font-weight: 700;
+    }
+
+    [data-testid="stSidebar"] hr {
+        border-color: rgba(255, 255, 255, 0.18);
+        margin: 18px 0;
+    }
+
+    /* =========================================
+       PAGE HEADINGS
+    ========================================= */
 
     .dashboard-header {
         padding: 8px 0 22px;
     }
 
     .dashboard-title {
-        color: #172B4D;
+        color: var(--text);
         font-size: 32px;
         font-weight: 800;
-        letter-spacing: -0.7px;
+        letter-spacing: -0.8px;
     }
 
     .dashboard-subtitle {
-        color: #77839A;
+        color: var(--muted);
         font-size: 14px;
         margin-top: 5px;
     }
 
     .section-heading {
-        color: #263957;
+        color: var(--text);
         font-size: 19px;
         font-weight: 750;
         margin: 12px 0 15px;
     }
 
+    h1, h2, h3, h4 {
+        color: var(--text);
+        letter-spacing: -0.4px;
+    }
+
+    /* =========================================
+       METRIC CARDS
+    ========================================= */
+
     .metric-card {
         min-height: 120px;
         padding: 19px 20px;
         border-radius: 15px;
-        background: #FFFFFF;
-        border: 1px solid #E8EAF2;
+        background: var(--surface);
+        border: 1px solid var(--border);
         border-left: 5px solid var(--accent);
-        box-shadow: 0 5px 16px rgba(36, 48, 80, 0.06);
+        box-shadow: 0 5px 18px rgba(36, 48, 80, 0.06);
         margin-bottom: 12px;
     }
 
@@ -125,64 +183,125 @@ st.markdown(
     }
 
     .metric-label {
-        color: #758198;
+        color: var(--muted);
         font-size: 13px;
         font-weight: 650;
     }
 
     .metric-value {
-        color: #172B4D;
+        color: var(--text);
         font-size: 31px;
         font-weight: 800;
         margin-top: 3px;
     }
 
+    /* =========================================
+       CONTAINERS AND CARDS
+    ========================================= */
+
     div[data-testid="stVerticalBlockBorderWrapper"] {
-        background: #FFFFFF;
-        border: 1px solid #E7EAF2;
+        background: var(--surface);
+        border: 1px solid var(--border);
         border-radius: 15px;
-        box-shadow: 0 4px 14px rgba(36, 48, 80, 0.045);
+        box-shadow: 0 4px 16px rgba(36, 48, 80, 0.045);
     }
 
-    div[data-testid="stButton"] button {
-        background: #E85D91;
-        color: white;
-        border: none;
+    /* =========================================
+       BUTTONS
+    ========================================= */
+
+    div[data-testid="stButton"] button,
+    div[data-testid="stFormSubmitButton"] button {
+        background: var(--primary);
+        color: #FFFFFF;
+        border: 1px solid var(--primary);
         border-radius: 9px;
         font-weight: 650;
         padding: 8px 17px;
+        transition: all 0.2s ease;
     }
 
-    div[data-testid="stButton"] button:hover {
-        background: #D7477D;
-        color: white;
-        border: none;
+    div[data-testid="stButton"] button:hover,
+    div[data-testid="stFormSubmitButton"] button:hover {
+        background: var(--primary-dark);
+        color: #FFFFFF;
+        border-color: var(--primary-dark);
+        box-shadow: 0 4px 12px rgba(112, 71, 235, 0.2);
     }
+
+    /* =========================================
+       INPUTS
+    ========================================= */
+
+    div[data-testid="stTextInput"] input,
+    div[data-testid="stTextArea"] textarea,
+    div[data-testid="stNumberInput"] input {
+        border-radius: 9px;
+        border: 1px solid #DCE3EF;
+        background: #FFFFFF;
+    }
+
+    div[data-testid="stSelectbox"] div[data-baseweb="select"] {
+        border-radius: 9px;
+    }
+
+    div[data-testid="stTextInput"] input:focus,
+    div[data-testid="stTextArea"] textarea:focus {
+        border-color: var(--primary);
+        box-shadow: 0 0 0 1px var(--primary);
+    }
+
+    /* =========================================
+       TABLES
+    ========================================= */
+
+    div[data-testid="stDataFrame"],
+    div[data-testid="stTable"] {
+        border: 1px solid var(--border);
+        border-radius: 11px;
+        overflow: hidden;
+    }
+
+    /* =========================================
+       ALERTS AND STATUS
+    ========================================= */
 
     div[data-testid="stAlert"] {
         border-radius: 10px;
     }
 
     .review-title {
-        color: #263957;
+        color: var(--text);
         font-size: 16px;
         font-weight: 750;
     }
 
     .review-detail {
-        color: #78849A;
+        color: var(--muted);
         font-size: 13px;
         margin-top: 7px;
     }
 
+    /* =========================================
+       GENERAL
+    ========================================= */
+
     hr {
-        border-color: #E5E8F0;
+        border-color: var(--border);
     }
+
+    [data-testid="stCaptionContainer"] {
+        color: var(--muted);
+    }
+
+    /* Login page sidebar remains hidden by
+       the existing authentication condition. */
 
     </style>
     """,
     unsafe_allow_html=True,
 )
+
 
 def show_login():
     st.markdown(

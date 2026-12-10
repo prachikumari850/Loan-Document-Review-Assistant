@@ -60,21 +60,24 @@ if current_user.get("role") == "reviewer":
 
     st.stop()
 
+
 st.markdown(
     """
     <style>
+    /* Main application background */
     .stApp {
-        background: #F6F7FC;
+        background: #F5F6FF;
     }
 
     .main .block-container {
-        padding: 2rem 2.2rem 3rem;
-        max-width: 1600px;
+        max-width: 1800px;
+        padding: 2rem 2rem 3rem;
     }
 
+    /* Sidebar */
     [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #172B4D 0%, #253B61 100%);
-        border-right: 1px solid #344C70;
+        background: linear-gradient(180deg, #172B55 0%, #202F67 100%);
+        border-right: 1px solid #293D70;
     }
 
     [data-testid="stSidebar"] * {
@@ -82,131 +85,154 @@ st.markdown(
     }
 
     [data-testid="stSidebar"] [data-testid="stRadio"] label {
-        color: #E8EAF8;
-    }
-
-    [data-testid="stSidebar"] [data-testid="stRadio"] div[role="radiogroup"] {
-        gap: 8px;
+        color: #E5E9FF;
+        border-radius: 10px;
+        padding: 7px 10px;
+        transition: background 0.2s ease;
     }
 
     [data-testid="stSidebar"] [data-testid="stRadio"] label:has(input:checked) {
-        background: #E85D91;
-        border-radius: 9px;
-        padding: 8px;
+        background: linear-gradient(90deg, #7047EB, #9145F5);
+        color: white;
     }
 
     .sidebar-brand {
         font-size: 23px;
         font-weight: 800;
-        color: #FFFFFF;
+        color: white;
         padding: 12px 0 4px;
     }
 
     .sidebar-caption {
-        color: #C4D0E5;
+        color: #C5D0EE;
         font-size: 12px;
         margin-bottom: 25px;
     }
 
+    /* Dashboard heading */
     .dashboard-header {
-        padding: 8px 0 22px;
+        padding: 8px 0 25px;
     }
 
     .dashboard-title {
-        color: #172B4D;
-        font-size: 32px;
+        color: #171C4A;
+        font-size: 34px;
         font-weight: 800;
-        letter-spacing: -0.7px;
+        letter-spacing: -0.8px;
     }
 
     .dashboard-subtitle {
-        color: #77839A;
-        font-size: 14px;
-        margin-top: 5px;
+        color: #737C9C;
+        font-size: 15px;
+        margin-top: 7px;
     }
 
     .section-heading {
-        color: #263957;
-        font-size: 19px;
+        color: #202653;
+        font-size: 21px;
         font-weight: 750;
-        margin: 12px 0 15px;
+        margin: 12px 0 17px;
     }
 
+    /* Metric cards */
     .metric-card {
-        min-height: 120px;
-        padding: 19px 20px;
-        border-radius: 15px;
-        background: #FFFFFF;
-        border: 1px solid #E8EAF2;
+        position: relative;
+        overflow: hidden;
+        min-height: 145px;
+        padding: 20px;
+        border-radius: 17px;
+        background: linear-gradient(135deg, #FFFFFF 65%, var(--tint));
+        border: 1px solid #E5E8FA;
         border-left: 5px solid var(--accent);
-        box-shadow: 0 5px 16px rgba(36, 48, 80, 0.06);
+        box-shadow: 0 7px 20px rgba(39, 48, 100, 0.07);
         margin-bottom: 12px;
     }
 
     .metric-icon {
-        font-size: 23px;
-        margin-bottom: 9px;
+        font-size: 27px;
+        margin-bottom: 10px;
     }
 
     .metric-label {
-        color: #758198;
-        font-size: 13px;
+        color: #747C9B;
+        font-size: 14px;
         font-weight: 650;
     }
 
     .metric-value {
-        color: #172B4D;
-        font-size: 31px;
+        color: #171C4A;
+        font-size: 34px;
         font-weight: 800;
         margin-top: 3px;
     }
 
+    /* Content panels */
     div[data-testid="stVerticalBlockBorderWrapper"] {
         background: #FFFFFF;
-        border: 1px solid #E7EAF2;
-        border-radius: 15px;
-        box-shadow: 0 4px 14px rgba(36, 48, 80, 0.045);
+        border: 1px solid #E4E7F7;
+        border-radius: 17px;
+        box-shadow: 0 5px 17px rgba(39, 48, 100, 0.055);
+        padding: 5px;
     }
 
+    /* Buttons */
     div[data-testid="stButton"] button {
-        background: #E85D91;
+        background: linear-gradient(100deg, #7047EB, #9145F5);
         color: white;
         border: none;
-        border-radius: 9px;
-        font-weight: 650;
-        padding: 8px 17px;
+        border-radius: 10px;
+        font-weight: 700;
+        padding: 9px 18px;
+        transition: all 0.2s ease;
     }
 
     div[data-testid="stButton"] button:hover {
-        background: #D7477D;
+        background: linear-gradient(100deg, #6036D9, #8035E8);
         color: white;
         border: none;
+        box-shadow: 0 5px 13px rgba(112, 71, 235, 0.22);
     }
 
+    /* Alerts and review cards */
     div[data-testid="stAlert"] {
-        border-radius: 10px;
+        border-radius: 12px;
     }
 
     .review-title {
-        color: #263957;
-        font-size: 16px;
+        color: #202653;
+        font-size: 17px;
         font-weight: 750;
     }
 
     .review-detail {
-        color: #78849A;
+        color: #737C9C;
         font-size: 13px;
         margin-top: 7px;
     }
 
-    hr {
-        border-color: #E5E8F0;
+    /* Charts */
+    [data-testid="stVegaLiteChart"],
+    [data-testid="stArrowVegaLiteChart"] {
+        border-radius: 12px;
     }
 
+    /* Dividers */
+    hr {
+        border-color: #E4E7F5;
+        margin: 24px 0;
+    }
+
+    /* Footer */
+    .dashboard-footer {
+        color: #858DAA;
+        font-size: 13px;
+        padding: 12px 0;
+    }
     </style>
     """,
     unsafe_allow_html=True,
 )
+
 
 def load_dashboard_data():
     applicants = get("/api/v1/applicants/")

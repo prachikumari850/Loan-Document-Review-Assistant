@@ -15,93 +15,176 @@ from frontend.services.auth import require_auth
 
 require_auth(["admin", "credit_officer"])
 
+
 st.markdown(
     """
     <style>
     .stApp {
-        background: #F6F7FC;
+        background: #F5F7FC;
     }
 
     .main .block-container {
-        padding: 2rem 2.2rem 3rem;
         max-width: 1600px;
-    }
-
-    [data-testid="stSidebar"] {
-        background: linear-gradient(180deg, #172B4D, #253B61);
-    }
-
-    [data-testid="stSidebar"] * {
-        color: white;
-    }
-
-    [data-testid="stSidebar"] [data-testid="stRadio"] label {
-        color: #E8EAF8;
+        padding: 2rem 2.2rem 3rem;
     }
 
     .page-title {
         color: #172B4D;
-        font-size: 30px;
+        font-size: 32px;
         font-weight: 800;
+        letter-spacing: -0.7px;
     }
 
     .page-subtitle {
-        color: #77839A;
+        color: #78849A;
         font-size: 14px;
-        margin-bottom: 22px;
+        margin-top: 6px;
+        margin-bottom: 24px;
     }
 
+    .section-title {
+        color: #172B4D;
+        font-size: 20px;
+        font-weight: 750;
+        margin: 12px 0;
+    }
+
+    
     .application-name {
         color: #172B4D;
-        font-size: 17px;
-        font-weight: 750;
+        font-size: 19px;
+        font-weight: 800;
+        letter-spacing: -0.3px;
     }
 
     .application-detail {
-        color: #77839A;
+        color: #78849A;
         font-size: 13px;
-        margin-top: 6px;
+        margin-top: 7px;
+        line-height: 1.6;
     }
 
-    div[data-testid="stMetric"] {
+    .application-id-label {
+        color: #98A2B3;
+        font-size: 11px;
+        font-weight: 650;
+        text-transform: uppercase;
+        letter-spacing: 0.5px;
+    }
+
+    .application-amount-label {
+        color: #78849A;
+        font-size: 12px;
+        font-weight: 650;
+    }
+
+    .application-amount {
+        color: #172B4D;
+        font-size: 25px;
+        font-weight: 800;
+        margin-top: 5px;
+    }
+
+    .status-badge {
+        display: inline-block;
+        padding: 6px 13px;
+        border-radius: 20px;
+        font-size: 12px;
+        font-weight: 750;
+        margin-top: 9px;
+    }
+
+    .metric-panel {
         background: white;
-        border: 1px solid #E8EAF2;
-        border-radius: 13px;
-        padding: 19px;
-        box-shadow: 0 4px 14px rgba(36, 48, 80, 0.05);
+        border: 1px solid #E5E9F3;
+        border-radius: 15px;
+        padding: 18px 20px;
+        box-shadow: 0 4px 14px rgba(36,48,80,0.045);
+    }
+
+    .metric-label {
+        color: #78849A;
+        font-size: 12px;
+        font-weight: 650;
+    }
+
+    .metric-value {
+        color: #172B4D;
+        font-size: 27px;
+        font-weight: 800;
+        margin-top: 7px;
     }
 
     div[data-testid="stVerticalBlockBorderWrapper"] {
-        background: white;
-        border: 1px solid #E8EAF2;
-        border-radius: 13px;
-        box-shadow: 0 4px 14px rgba(36, 48, 80, 0.04);
+        background: #FFFFFF;
+        border: 1px solid #E5E9F3;
+        border-radius: 15px;
+        box-shadow: 0 4px 14px rgba(36,48,80,0.045);
+    }
+
+    div[data-testid="stVerticalBlockBorderWrapper"]:hover {
+        border-color: #D5C9FF;
+        box-shadow: 0 6px 18px rgba(112,71,235,0.07);
     }
 
     div[data-testid="stButton"] button {
         border-radius: 9px;
         font-weight: 650;
+        min-height: 40px;
+        transition: all 0.2s ease;
     }
 
-    div[data-testid="stButton"] button[kind="primary"] {
-        background: #E85D91;
+    div[data-testid="stButton"] button[kind="primary"],
+    div[data-testid="stFormSubmitButton"] button {
+        background: #7047EB;
         color: white;
-        border: none;
+        border: 1px solid #7047EB;
     }
 
-    div[data-testid="stButton"] button[kind="primary"]:hover {
-        background: #D7477D;
+    div[data-testid="stButton"] button[kind="primary"]:hover,
+    div[data-testid="stFormSubmitButton"] button:hover {
+        background: #5934CE;
         color: white;
+        border-color: #5934CE;
+    }
+
+    div[data-testid="stExpander"] {
+        border: 1px solid #E6EAF2;
+        border-radius: 10px;
+        background: #FFFFFF;
+        margin-top: 7px;
+        overflow: hidden;
+    }
+
+    div[data-testid="stExpander"] summary {
+        color: #344563;
+        font-weight: 650;
+        font-size: 13px;
+        padding: 10px 14px;
+    }
+
+    div[data-testid="stExpander"] summary:hover {
+        color: #7047EB;
+        background: #F8F6FF;
+    }
+
+    div[data-testid="stTextInput"] input,
+    div[data-testid="stSelectbox"] div[data-baseweb="select"] {
+        border-radius: 9px;
+    }
+
+    div[data-testid="stAlert"] {
+        border-radius: 10px;
     }
 
     hr {
-        border-color: #E5E8F0;
+        border-color: #E5E9F3;
+        margin: 22px 0;
     }
     </style>
     """,
     unsafe_allow_html=True,
 )
-
 
 
 def load_applications():
@@ -227,26 +310,42 @@ try:
         status_counts[status] = status_counts.get(status, 0) + 1
 
     # HEADER METRICS
-
+    
     metric_col1, metric_col2, metric_col3 = st.columns(3)
 
     with metric_col1:
-        st.metric(
-            "Total Applications",
-            total_applications,
+        st.markdown(
+            f"""
+            <div class="metric-panel">
+                <div class="metric-label">TOTAL APPLICATIONS</div>
+                <div class="metric-value">{total_applications}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
     with metric_col2:
-        st.metric(
-            "Total Requested Amount",
-            format_amount(total_requested),
+        st.markdown(
+            f"""
+            <div class="metric-panel">
+                <div class="metric-label">TOTAL REQUESTED AMOUNT</div>
+                <div class="metric-value">{format_amount(total_requested)}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
 
     with metric_col3:
-        st.metric(
-            "Available Applicants",
-            len(applicants),
+        st.markdown(
+            f"""
+            <div class="metric-panel">
+                <div class="metric-label">AVAILABLE APPLICANTS</div>
+                <div class="metric-value">{len(applicants)}</div>
+            </div>
+            """,
+            unsafe_allow_html=True,
         )
+
 
     st.divider()
 
@@ -446,11 +545,17 @@ try:
                         <div class="application-name">
                             {applicant_name}
                         </div>
+
                         <div class="application-detail">
                             {application.get("loan_type", "Unknown Loan")}
                         </div>
+
+                        <div class="application-id-label">
+                            Application ID
+                        </div>
+
                         <div class="application-detail">
-                            Application ID: {application_id[:8]}...
+                            {application_id[:8]}...
                         </div>
                         """,
                         unsafe_allow_html=True,
@@ -458,24 +563,29 @@ try:
 
                 with amount_col:
 
-                    st.markdown("**Requested Amount**")
                     st.markdown(
-                        f"### {format_amount(application.get('requested_amount'))}"
+                        '<div class="application-amount-label">Requested Amount</div>',
+                        unsafe_allow_html=True,
                     )
 
                     st.markdown(
                         f"""
-                        <div style="
-                            background: {status_color(status)};
-                            color: #172B4D;
-                            padding: 6px 12px;
-                            border-radius: 8px;
-                            display: inline-block;
-                            font-size: 12px;
-                            font-weight: 700;
-                        ">
-                            {status.replace("_", " ").title()}
+                        <div class="application-amount">
+                            {format_amount(application.get("requested_amount"))}
                         </div>
+                        """,
+                        unsafe_allow_html=True,
+                    )
+
+                    st.markdown(
+                        f"""
+                        <span class="status-badge"
+                            style="
+                                background: {status_color(status)};
+                                color: #172B4D;
+                            ">
+                            {status.replace("_", " ").title()}
+                        </span>
                         """,
                         unsafe_allow_html=True,
                     )
